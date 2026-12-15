@@ -8,7 +8,7 @@ from retrieval import UNKNOWN
 
 logger = logging.getLogger("uvicorn.error")
 PROVIDERS = (
-    ("groq", "https://api.groq.com/openai/v1/chat/completions", "llama-3.3-70b-versatile"),
+    ("groq", "https://api.groq.com/openai/v1/chat/completions", "openai/gpt-oss-120b"),
     ("gemini", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", "gemini-2.5-flash"),
     ("openrouter", "https://openrouter.ai/api/v1/chat/completions", "openrouter/free"),
 )
@@ -44,7 +44,8 @@ async def complete(messages):
             key = os.getenv(f"{provider.upper()}_API_KEY")
             if not key:
                 continue
-            model = os.getenv(f"{provider.upper()}_MODEL", model)
+            if provider != "openrouter":
+                model = os.getenv(f"{provider.upper()}_MODEL", model)
             try:
                 response = await client.post(
                     url,
