@@ -14,13 +14,13 @@ Priority key: 🔴 critical · 🟡 important · 🟢 optional
 
 ## Sprint 1 — Working RAG core, end to end 🔴  (test.md Phases 0–3)
 Goal: log in, upload a PDF, ask a question, get a cited answer. UI can be plain.
-- [ ] Phase 0: scaffold and verify the full Compose stack
+- [x] Phase 0: scaffold and verify the full Compose stack
   - [x] Repository directories and starter apps match the scaffold in spec §6
   - [x] Compose defines web, gateway, RAG engine, and PostgreSQL 16 with pgvector
   - [x] All apps have environment templates, with the three LLM key names in the RAG engine template
   - [x] Gateway and RAG engine health endpoints return HTTP 200 when started locally
   - [x] Next.js starter page returns HTTP 200 when started locally
-  - [ ] Build and start the Compose stack, verify frontend and both health endpoints in Compose, and confirm pgvector is installed
+  - [x] Build and start the Compose stack, verify frontend and both health endpoints in Compose, and confirm pgvector is installed
 - [ ] Phase 1: register/login/me (JWT), workspace create/list, minimal login page + protected route
 - [ ] Phase 2: upload (type/size validation), text extraction, chunking, local embeddings (`all-MiniLM-L6-v2`), store in `chunks`, status tracking
 - [ ] Phase 3: top-k retrieval, LLM provider chain (Groq → Gemini → OpenRouter), answer with citations, "no relevant info" fallback

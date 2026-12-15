@@ -54,7 +54,7 @@ User → Next.js frontend (:3000)
      → Node.js API gateway (:4000)  [auth, routing, rate limiting]
         → Python RAG/agent engine (:8000)  [FastAPI, internal only]
            → PostgreSQL + pgvector (:5432)  [documents, chunks, embeddings]
-           → LLM API (Claude / GPT-4)
+           → LLM API (Groq → Gemini → OpenRouter)
            → MCP tool servers (knowledge-base, web-search, calculator)
 ```
 
@@ -93,16 +93,14 @@ provider directly:
 ```
 call_llm(messages, tools) 
   → try Groq
-    → on 429/5xx, try Gemini
-      → on 429/5xx, try OpenRouter
+    → on 401/403/429/5xx or provider configuration failure, try Gemini
+      → on the same failures, try OpenRouter if configured
         → on failure, return a graceful "service busy, try again" message
 ```
 
-This is also a legitimate engineering talking point in an interview: you
-designed around a real constraint (free-tier rate limits) instead of
-ignoring it. Keep all three API keys ready from day one, even if you only
-actively use Groq at first — switching lanes when one is rate-limited should
-take zero code changes, just a fallback trigger.
+Groq and Gemini credentials are required for sprint acceptance. OpenRouter is
+optional. Return a clear service-unavailable error if the configured providers
+are exhausted. Other malformed requests do not trigger provider fallback.
 
 ## 6. Repository structure
 
@@ -134,13 +132,16 @@ organizations(id, name, created_at)
 users(id, org_id, email, password_hash, name, role, created_at)
 workspaces(id, org_id, name, created_at)
 documents(id, workspace_id, filename, storage_path, status, uploaded_by, created_at)
-chunks(id, document_id, content, embedding vector(1536), chunk_index, metadata jsonb)
+chunks(id, document_id, content, embedding vector(384), chunk_index, metadata jsonb)
 conversations(id, workspace_id, user_id, title, created_at)
 messages(id, conversation_id, role, content, citations jsonb, created_at)
 ```
 
 `documents.status` ∈ `pending | indexing | indexed | failed`
 `messages.role` ∈ `user | assistant | tool`
+
+`all-MiniLM-L6-v2` produces 384-dimensional vectors. Use that dimension in
+schema and migrations, query vectors, and embedding validation.
 
 ## 8. API surface (gateway, public)
 
