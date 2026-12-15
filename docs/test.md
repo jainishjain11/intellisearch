@@ -21,9 +21,10 @@ All services should show `running`/`healthy`.
 **Health checks:**
 ```powershell
 Invoke-RestMethod -Uri "http://localhost:4000/health" -Method Get
-Invoke-RestMethod -Uri "http://localhost:8000/health" -Method Get
+docker compose -f infra/docker-compose.yml exec -T rag-engine python -c "from urllib.request import urlopen; print(urlopen('http://localhost:8000/health').read().decode())"
+docker compose -f infra/docker-compose.yml exec -T postgres psql -U postgres -d intellisearch -c "SELECT extversion FROM pg_extension WHERE extname = 'vector';"
 ```
-Both should return a 200-level response, e.g. `{ "status": "ok" }`.
+Both health checks should return `{ "status": "ok" }`. The SQL query should return one row with the installed pgvector version.
 
 **Manual:**
 - [ ] `docker compose logs -f gateway` shows no startup errors
@@ -85,8 +86,8 @@ Confirm status moves from `pending` → `indexing` → `indexed` on repeated cal
 
 **Check chunks landed in the database:**
 ```powershell
-docker exec -it infra-postgres-1 psql -U postgres -d intellisearch -c "SELECT count(*) FROM chunks;"
-docker exec -it infra-postgres-1 psql -U postgres -d intellisearch -c "\dx"
+docker compose -f infra/docker-compose.yml exec -T postgres psql -U postgres -d intellisearch -c "SELECT count(*) FROM chunks;"
+docker compose -f infra/docker-compose.yml exec -T postgres psql -U postgres -d intellisearch -c "\dx"
 ```
 The `\dx` output must list `vector` (pgvector) as an installed extension.
 
@@ -102,8 +103,8 @@ The `\dx` output must list `vector` (pgvector) as an installed extension.
 
 **Query directly against the RAG engine (internal, for debugging):**
 ```powershell
-$queryBody = @{ workspace_id = "<WORKSPACE_ID>"; query = "What is this document about?" } | ConvertTo-Json
-Invoke-RestMethod -Uri "http://localhost:8000/internal/query" -Method Post -Body $queryBody -ContentType "application/json"
+$queryBody = @{ workspace_id = "<WORKSPACE_ID>"; query = "What is this document about?" } | ConvertTo-Json -Compress
+$queryBody | docker compose -f infra/docker-compose.yml exec -T rag-engine python -c "import sys; from urllib.request import Request, urlopen; print(urlopen(Request('http://localhost:8000/internal/query', data=sys.stdin.buffer.read(), headers={'Content-Type': 'application/json'})).read().decode())"
 ```
 
 **Ask a question through the real chat endpoint:**

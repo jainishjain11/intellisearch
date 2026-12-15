@@ -1,17 +1,13 @@
-version: '3.8'
-
 services:
   postgres:
-    image: ankane/pgvector:v0.5.1
+    image: pgvector/pgvector:pg16
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: intellisearch
-    ports:
-      - "5432:5432"
     volumes:
       - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql
-      - postgres_data:/var/lib/postgresql/data
+      - postgres16_data:/var/lib/postgresql/data
 
   gateway:
     build:
@@ -20,7 +16,9 @@ services:
     ports:
       - "4000:4000"
     env_file:
-      - ../apps/gateway/.env
+      - ../apps/gateway/.env.example
+      - path: ../apps/gateway/.env
+        required: false
     depends_on:
       - postgres
 
@@ -28,10 +26,10 @@ services:
     build:
       context: ../services/rag-engine
       dockerfile: Dockerfile
-    ports:
-      - "8000:8000"
     env_file:
-      - ../services/rag-engine/.env
+      - ../services/rag-engine/.env.example
+      - path: ../services/rag-engine/.env
+        required: false
     depends_on:
       - postgres
 
@@ -42,9 +40,11 @@ services:
     ports:
       - "3000:3000"
     env_file:
-      - ../apps/web/.env
+      - ../apps/web/.env.example
+      - path: ../apps/web/.env
+        required: false
     depends_on:
       - gateway
 
 volumes:
-  postgres_data:
+  postgres16_data:

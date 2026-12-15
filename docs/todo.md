@@ -1,137 +1,68 @@
-# IntelliSearch RAG Platform — Build plan (todo.md)
+# IntelliSearch RAG Platform — Fast build plan (todo.md)
 
-Work through phases in order. Each phase should end in a working, testable
-state — don't move to the next phase until the current one's items in
-`test.md` pass. Check off items as they're completed.
+Built in SPRINTS, not one phase at a time. Phase numbers below still map to
+`test.md` and `spec.md`, so the acceptance tests don't change.
 
-Priority key: 🔴 critical (core differentiator / blocks everything after it)
-· 🟡 important · 🟢 nice-to-have / can slip
+Rules for the agent:
+- Finish a whole sprint, then stop once for review. Don't pause between phases inside a sprint.
+- Working beats perfect. Get the thing running end to end, polish later.
+- Anything marked DEFER is out of scope unless the sprint review says otherwise.
 
----
-
-## Phase 0 — Project scaffolding 🔴
-- [x] Create repo structure (`apps/web`, `apps/gateway`, `services/rag-engine`, `mcp-servers/*`, `infra/`, `docs/`)
-- [x] Initialize Next.js app in `apps/web`
-- [x] Initialize Node.js (Fastify) app in `apps/gateway`
-- [x] Initialize Python (FastAPI) app in `services/rag-engine`
-- [x] Add `.env.example` files for each service (include `GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`)
-- [x] Add `docker-compose.yml` with postgres, gateway, rag-engine, web services
-- [x] Add pgvector extension to postgres init script
-- [ ] Confirm `docker compose up --build` starts all services and each `/health` responds
-
-## Phase 1 — Auth & core data model 🔴
-- [ ] Create DB schema/migrations (organizations, users, workspaces)
-- [ ] Implement register/login/logout (JWT access + refresh tokens)
-- [ ] Implement `GET /api/auth/me`
-- [ ] Implement workspace create/list endpoints
-- [ ] Basic frontend: register/login pages, protected route wrapper
-
-## Phase 2 — Document ingestion pipeline 🔴
-- [ ] Document upload endpoint (multipart, size/type validation)
-- [ ] Text extraction for PDF/DOCX/TXT/MD
-- [ ] Chunking (recursive splitter, ~500 tokens, 50 overlap)
-- [ ] Local embedding generation (`sentence-transformers`, `all-MiniLM-L6-v2`) + storage in `chunks` table
-- [ ] Document status tracking (pending → indexing → indexed/failed)
-- [ ] Frontend: upload UI + status indicator per document
-
-## Phase 3 — RAG retrieval + basic Q&A (no agent/tools yet) 🔴
-- [ ] `POST /internal/query`: embed query, cosine similarity search, return top-k chunks
-- [ ] LLM provider abstraction layer (Groq primary → Gemini → OpenRouter fallback chain)
-- [ ] Basic generation: stuff retrieved chunks into prompt, call LLM, return answer
-- [ ] Citations returned alongside the answer (document id, chunk id)
-- [ ] "No relevant info found" fallback when similarity scores are low
-- [ ] Frontend: chat UI (non-streaming first pass), show citations under each answer
-
-## Phase 4 — Streaming responses 🟡
-- [ ] Convert `/internal/agent/run` and gateway chat endpoint to stream (SSE)
-- [ ] Frontend: render streamed tokens incrementally
-
-## Phase 5 — MCP tool layer + agent loop 🔴
-- [ ] Build `knowledge-base-server` (wraps Phase 3 retrieval as an MCP tool)
-- [ ] Build `calculator-server`
-- [ ] Build `web-search-server`
-- [ ] Implement agent orchestration loop: decide tool-call vs direct answer
-- [ ] Verify a math question triggers `calculator-server`, not the knowledge base
-- [ ] Verify a knowledge question triggers `knowledge-base-server`
-
-## Phase 6 — Liquid glass design system 🟡
-- [ ] Build a reusable `GlassPanel` component: `backdrop-filter` blur + SVG
-      `feDisplacementMap`/`feSpecularLighting` filter for the refractive edge
-- [ ] Apply it to nav bar, chat input bar, modals, and landing-page cards
-- [ ] Add solid-background fallback for browsers without `backdrop-filter` support
-- [ ] Respect `prefers-reduced-transparency`
-- [ ] (Optional) evaluate a WebGL glass library (e.g. `liquidglass`,
-      `liquid-glass-js`) for the hero nav only, if the CSS version isn't
-      convincing enough visually
-
-## Phase 7 — Landing page: scroll animation & hero background 🟡
-- [ ] Build the Three.js/React Three Fiber hero background scene (nodes/particles motif)
-- [ ] Wire up Lenis for smooth scrolling on the landing page
-- [ ] Framer Motion fade/slide reveals for section content on scroll
-- [ ] GSAP + ScrollTrigger for any pinned/scrubbed sequences (e.g. a feature
-      walkthrough that animates as you scroll, iPhone-page style)
-- [ ] Respect `prefers-reduced-motion` (pause hero animation, disable scroll-scrub)
-- [ ] Performance pass: confirm no jank on a mid-range laptop (see `test.md`)
-
-## Phase 8 — Workspaces & multi-document support 🟡
-- [ ] Multiple documents per workspace, scoped retrieval per workspace
-- [ ] Delete document (cascade delete its chunks)
-- [ ] Conversation history persisted per workspace/user
-
-## Phase 9 — Admin dashboard 🟡
-- [ ] `GET /api/admin/stats` (doc count, query count, users)
-- [ ] `GET /api/admin/documents` (all docs + status across org)
-- [ ] Frontend: simple admin page rendering the above
-
-## Phase 10 — Testing & hardening 🟡
-- [ ] Pytest coverage for ingestion + retrieval logic
-- [ ] Jest coverage for gateway auth logic
-- [ ] Rate limiting on `/api/*`
-- [ ] Error handling: bad file type, oversized file, empty query, expired token
-- [ ] Run through all of `test.md` manually end-to-end
-
-## Phase 11 — Deployment 🔴
-- [ ] Move file storage from local disk to S3-compatible bucket
-- [ ] Set production env vars / secrets on host (LLM API keys, JWT secret, DB URL)
-- [ ] Deploy frontend (Vercel)
-- [ ] Deploy gateway + rag-engine + mcp-servers (Railway/Render/Fly.io)
-- [ ] Deploy managed Postgres with pgvector enabled
-- [ ] Point frontend at production API URL, confirm CORS works
-- [ ] Run production smoke tests (see `test.md`)
-
-## Phase 12 — Polish & documentation 🟢
-- [ ] Write README (setup, architecture diagram, screenshots)
-- [ ] Record a short demo walkthrough (for portfolio use)
-- [ ] Clean up unused code, add code comments where non-obvious
-- [ ] Final pass on UI (empty states, loading states, error toasts)
+Priority key: 🔴 critical · 🟡 important · 🟢 optional
 
 ---
 
-## Most important phases (if you have to cut scope)
+## Sprint 1 — Working RAG core, end to end 🔴  (test.md Phases 0–3)
+Goal: log in, upload a PDF, ask a question, get a cited answer. UI can be plain.
+- [ ] Phase 0: scaffold and verify the full Compose stack
+  - [x] Repository directories and starter apps match the scaffold in spec §6
+  - [x] Compose defines web, gateway, RAG engine, and PostgreSQL 16 with pgvector
+  - [x] All apps have environment templates, with the three LLM key names in the RAG engine template
+  - [x] Gateway and RAG engine health endpoints return HTTP 200 when started locally
+  - [x] Next.js starter page returns HTTP 200 when started locally
+  - [ ] Build and start the Compose stack, verify frontend and both health endpoints in Compose, and confirm pgvector is installed
+- [ ] Phase 1: register/login/me (JWT), workspace create/list, minimal login page + protected route
+- [ ] Phase 2: upload (type/size validation), text extraction, chunking, local embeddings (`all-MiniLM-L6-v2`), store in `chunks`, status tracking
+- [ ] Phase 3: top-k retrieval, LLM provider chain (Groq → Gemini → OpenRouter), answer with citations, "no relevant info" fallback
+- [ ] Bare chat page: upload box, question box, answer + citations (non-streaming)
+- [ ] `scripts/smoke.ps1`: PowerShell script that runs the test.md Phase 0–3 commands in one go
 
-If time runs short, these are the phases that actually make this a strong
-resume project — everything else is supporting cast:
+## Sprint 2 — Agent + MCP 🔴  (test.md Phases 4–5)
+Goal: the agent picks between knowledge base and tools via MCP. This is the resume differentiator.
+- [ ] `knowledge-base-server` and `calculator-server` as MCP servers
+- [ ] Agent loop: decide tool call vs direct answer, log which tool was used
+- [ ] Verify: math question → calculator, document question → knowledge base
+- [ ] Streaming responses (SSE) in gateway and chat UI
+- [ ] `web-search-server` — DEFER unless Sprint 2 finishes early
 
-1. **Phase 2 (ingestion) + Phase 3 (retrieval)** — this is the "RAG" in the
-   project name. Without a working ingest → embed → retrieve → cite loop,
-   there's no project.
-2. **Phase 5 (MCP + agent loop)** — this is what makes the project stand out
-   from a thousand other "RAG chatbot" tutorials on GitHub. It's also the
-   hardest to fake in an interview if you skip it — so it's worth the time.
-3. **Phase 11 (deployment)** — you said you want this live; an undeployed
-   project is much less convincing in a portfolio than a link that works.
-4. **Phase 1 (auth)** — not glamorous, but everything after it depends on it
-   working correctly.
+## Sprint 3 — Get it live early 🔴  (test.md Phase 11, pulled forward)
+Goal: a public URL running the Sprint 1–2 app. Later sprints just redeploy.
+- [ ] Production env vars/secrets set on hosts (never committed)
+- [ ] Frontend on Vercel, backend services on Railway/Render/Fly.io, managed Postgres with pgvector
+- [ ] File storage moved off local disk (S3-compatible or the DB host's storage)
+- [ ] CORS and API URL verified; run smoke test against production
+- [ ] CI: GitHub Actions build on push
 
-**A note on Phases 6 and 7 (liquid glass UI, scroll animation, hero
-background):** these will make your demo *look* dramatically more
-impressive, and that's genuinely worth having — a live, polished link gets
-more attention than a plain Bootstrap-looking one. But be honest with
-yourself about sequencing: if you're short on time, finish Phases 2, 3, and
-5 first. A gorgeous landing page in front of a broken or shallow RAG pipeline
-will not survive five minutes of interview questions, but a working RAG/MCP
-core with a plainer UI will. Treat 6 and 7 as high-value polish to do once
-the substance is solid, not before it.
+## Sprint 4 — Look and feel 🟡  (test.md Phases 6–7)
+Can start in parallel with Sprints 1–3 as a separate task/worktree touching only the landing page and shared UI components.
+- [ ] `GlassPanel` component (CSS backdrop-filter + SVG displacement), solid fallback, reduced-transparency support
+- [ ] Landing page: Lenis smooth scroll, Framer Motion reveals, GSAP ScrollTrigger for one showpiece sequence
+- [ ] Three.js hero background (nodes/particles motif), respects prefers-reduced-motion
+- [ ] Apply glass styling to nav, chat input, modals
+- [ ] DEFER: third-party WebGL glass library
 
-Phases 8, 9, and 12 are genuinely optional polish — do them if you have
-runway left, skip or trim them if you don't.
+## Sprint 5 — Harden and ship 🟡  (test.md Phases 8, 10, 12)
+- [ ] Workspace-scoped retrieval verified, delete document cascades to chunks (Phase 8)
+- [ ] Rate limiting, error handling (bad file, empty query, expired token), a few pytest/jest tests (Phase 10)
+- [ ] README with architecture diagram and screenshots, demo recording (Phase 12)
+- [ ] Redeploy and re-run production smoke test
+- [ ] Admin dashboard (Phase 9) — DEFER, only if time remains
+
+---
+
+## If you must cut scope, protect in this order
+1. Sprint 1 (the RAG loop is the project)
+2. Sprint 2 (agent + MCP is what sets it apart from tutorial projects)
+3. Sprint 3 (a live link beats a repo)
+4. Sprint 5 hardening
+5. Sprint 4 visuals. High demo impact, but a polished landing page in front of a weak core won't survive interview questions.
