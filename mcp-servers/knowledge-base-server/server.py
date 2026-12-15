@@ -23,9 +23,12 @@ async def search_documents(query: str, workspace_id: UUID) -> dict:
     if not query or len(query) > 4000:
         return {"error": "invalid_query"}
     try:
+        engine = os.getenv("RAG_ENGINE_URL", "http://rag-engine:8000")
+        if "://" not in engine:
+            engine = "http://" + engine
         async with httpx.AsyncClient(timeout=15, follow_redirects=False) as client:
             response = await client.post(
-                os.getenv("RAG_ENGINE_URL", "http://rag-engine:8000") + "/internal/query",
+                engine + "/internal/query",
                 json={"workspace_id": str(workspace_id), "query": query},
             )
             response.raise_for_status()

@@ -1,0 +1,113 @@
+databases:
+  - name: intellisearch-db
+    plan: 0.1c-256mb
+    diskSizeGB: 5
+    postgresMajorVersion: "16"
+    ipAllowList: []
+    region: oregon
+
+services:
+  - type: web
+    name: intellisearch-api
+    runtime: docker
+    region: oregon
+    plan: 0.5c-512mb
+    autoDeployTrigger: "off"
+    dockerfilePath: ./apps/gateway/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: PORT
+        value: "4000"
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: WEB_ORIGIN
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: intellisearch-db
+          property: connectionString
+      - key: RAG_ENGINE_URL
+        fromService:
+          type: pserv
+          name: intellisearch-rag
+          property: hostport
+
+  - type: pserv
+    name: intellisearch-rag
+    runtime: docker
+    region: oregon
+    plan: 1c-2g
+    autoDeployTrigger: "off"
+    dockerfilePath: ./services/rag-engine/Dockerfile
+    dockerContext: ./services/rag-engine
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: PORT
+        value: "8000"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: intellisearch-db
+          property: connectionString
+      - key: MCP_KB_SERVER_URL
+        fromService:
+          type: pserv
+          name: intellisearch-kb
+          property: hostport
+      - key: MCP_CALCULATOR_SERVER_URL
+        fromService:
+          type: pserv
+          name: intellisearch-calculator
+          property: hostport
+      - key: UPLOAD_STORAGE
+        value: s3
+      - key: S3_ENDPOINT_URL
+        sync: false
+      - key: S3_BUCKET
+        sync: false
+      - key: AWS_ACCESS_KEY_ID
+        sync: false
+      - key: AWS_SECRET_ACCESS_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false
+
+  - type: pserv
+    name: intellisearch-kb
+    runtime: docker
+    region: oregon
+    plan: 0.5c-512mb
+    autoDeployTrigger: "off"
+    dockerfilePath: ./mcp-servers/Dockerfile
+    dockerContext: ./mcp-servers
+    envVars:
+      - key: PORT
+        value: "8001"
+      - key: MCP_SERVER
+        value: knowledge-base-server
+      - key: RAG_ENGINE_URL
+        fromService:
+          type: pserv
+          name: intellisearch-rag
+          property: hostport
+
+  - type: pserv
+    name: intellisearch-calculator
+    runtime: docker
+    region: oregon
+    plan: 0.5c-512mb
+    autoDeployTrigger: "off"
+    dockerfilePath: ./mcp-servers/Dockerfile
+    dockerContext: ./mcp-servers
+    envVars:
+      - key: PORT
+        value: "8003"

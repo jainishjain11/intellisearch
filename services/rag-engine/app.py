@@ -16,10 +16,12 @@ from ingestion import MAX_FILE_BYTES, index_document, recover_interrupted, save_
 from agent import InvalidCalculation, TOOL_ERROR, ToolUnavailable, answer_query, stream_query
 from providers import ProviderUnavailable
 from retrieval import database, retrieve
+from storage import validate_storage
 
 
 @asynccontextmanager
 async def lifespan(_app):
+    await run_in_threadpool(validate_storage)
     await run_in_threadpool(recover_interrupted)
     try:
         yield

@@ -4,10 +4,6 @@ const { join } = require('node:path')
 const { Pool } = require('pg')
 require('dotenv').config({ quiet: true })
 
-fastify.get('/health', async (request, reply) => {
-  return { status: 'ok' }
-})
-
 fastify.setErrorHandler((error, request, reply) => {
   if (error.statusCode >= 400 && error.statusCode < 500) {
     return reply.code(error.statusCode).send({ message: 'The request could not be processed.' })
@@ -21,9 +17,22 @@ const start = async () => {
     if (!process.env.JWT_SECRET || Buffer.byteLength(process.env.JWT_SECRET) < 32) {
       throw new Error('JWT_SECRET must be at least 32 bytes')
     }
-    const db = new Pool({ connectionString: process.env.DATABASE_URL })
+    const webOrigin = process.env.WEB_ORIGIN || 'http://localhost:3000'
+    if (process.env.APP_ENV === 'production' && (
+      new URL(webOrigin).origin !== webOrigin || !webOrigin.startsWith('https://') ||
+      process.env.COOKIE_SECURE !== 'true' || !process.env.DATABASE_URL || !process.env.RAG_ENGINE_URL
+    )) throw new Error('Production requires an HTTPS web origin, secure cookies, database and RAG endpoint')
+    const db = new Pool({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 5000 })
     db.on('error', () => fastify.log.error('Database connection lost'))
     fastify.addHook('onClose', () => db.end())
+    fastify.get('/health', async (_request, reply) => {
+      try {
+        await db.query('SELECT 1')
+        return { status: 'ok' }
+      } catch {
+        return reply.code(503).send({ status: 'unavailable' })
+      }
+    })
     const sql = readFileSync(join(__dirname, '001-core.sql'), 'utf8')
     await db.query(sql)
     const { rows } = await db.query(

@@ -4,7 +4,8 @@ const { Readable } = require('node:stream')
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const sessionAge = 7 * 24 * 60 * 60
-const engine = process.env.RAG_ENGINE_URL || 'http://rag-engine:8000'
+const engineAddress = process.env.RAG_ENGINE_URL || 'http://rag-engine:8000'
+const engine = engineAddress.includes('://') ? engineAddress : 'http://' + engineAddress
 
 function sessionCookie(token, age) {
   const secure = process.env.COOKIE_SECURE === 'true' ? '; Secure' : ''

@@ -32,9 +32,12 @@ class InvalidCalculation(Exception):
 async def client_for(tool):
     variable, default_url = TOOLS[tool]
     url = os.getenv(variable, default_url).rstrip("/")
+    if "://" not in url:
+        url = "http://" + url
     if not url.endswith("/mcp"):
         url += "/mcp"
-    async with streamablehttp_client(url) as (reader, writer, _):
+    authority = default_url.split("://", 1)[1]
+    async with streamablehttp_client(url, headers={"Host": authority}) as (reader, writer, _):
         async with ClientSession(reader, writer) as session:
             await session.initialize()
             yield session

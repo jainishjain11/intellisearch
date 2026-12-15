@@ -1,5 +1,6 @@
 import logging
 import os
+from tempfile import TemporaryDirectory
 from pathlib import Path
 from uuid import uuid4
 from zipfile import ZipFile
@@ -9,6 +10,7 @@ from psycopg.types.json import Jsonb
 from pypdf import PdfReader
 
 from retrieval import chunk_pages, database, embed
+from storage import object_store
 
 MAX_FILE_BYTES = 20 * 1024 * 1024
 UPLOAD_DIR = Path(os.getenv("UPLOAD_DIR", "/app/uploads"))
@@ -88,8 +90,12 @@ def save_document(file, workspace_id, uploaded_by):
     if not filename or len(filename) > 255 or mime not in FILE_TYPES.get(suffix, ()):
         return None, 415, "Upload a supported PDF, DOCX, TXT, or MD file."
     document_id = uuid4()
-    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-    path = UPLOAD_DIR / f"{document_id}{suffix}"
+    store = object_store()
+    temporary = TemporaryDirectory() if store else None
+    directory = Path(temporary.name) if temporary else UPLOAD_DIR
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / f"{document_id}{suffix}"
+    object_key = None
     keep = False
     try:
         size = 0
@@ -107,14 +113,29 @@ def save_document(file, workspace_id, uploaded_by):
                 raise ValueError("Too much extracted text")
         except Exception:
             return None, 422, "The file is malformed, contains no extractable text, or exceeds processing limits."
+        storage_path = str(path)
+        if store:
+            client, bucket = store
+            key = f"{workspace_id}/{path.name}"
+            with path.open("rb") as source:
+                client.put_object(Bucket=bucket, Key=key, Body=source, ContentType=mime)
+            object_key = key
+            storage_path = f"s3://{bucket}/{key}"
         with database().connection() as connection:
             connection.execute(
                 """INSERT INTO documents (id, workspace_id, filename, storage_path, status, uploaded_by)
                    VALUES (%s, %s, %s, %s, 'pending', %s)""",
-                (document_id, workspace_id, filename, str(path), uploaded_by),
+                (document_id, workspace_id, filename, storage_path, uploaded_by),
             )
         keep = True
         return (document_id, filename, pages), 202, None
     finally:
-        if not keep:
+        if temporary:
+            temporary.cleanup()
+        elif not keep:
             path.unlink(missing_ok=True)
+        if object_key and not keep:
+            try:
+                client.delete_object(Bucket=bucket, Key=object_key)
+            except Exception as error:
+                logger.warning("Upload cleanup failed document_id=%s error_type=%s", document_id, type(error).__name__)
