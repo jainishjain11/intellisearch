@@ -1,6 +1,7 @@
 # IntelliSearch RAG Platform
 
 See the [specification](docs/spec.md), [sprint plan](docs/todo.md), and [acceptance checks](docs/test.md).
+For public hosting, see the [deployment guide](docs/deployment.md).
 
 To start the local scaffold with Docker Compose 2.24 or newer, run from the repository root:
 

@@ -65,7 +65,7 @@ are internal-only services reachable within the Docker network.
 
 | Layer | Technology |
 |---|---|
-| Frontend | Next.js 14 (App Router), TypeScript, Tailwind CSS, shadcn/ui |
+| Frontend | Next.js 16 (App Router), TypeScript, Tailwind CSS, shadcn/ui |
 | Landing page animation | Framer Motion (scroll-linked reveals), GSAP + ScrollTrigger (pinned/parallax sequences), Lenis (smooth/inertial scroll) |
 | Hero background | Three.js / React Three Fiber — animated WebGL scene (see §12) instead of a literal video file |
 | UI visual style | Liquid glass design system — CSS `backdrop-filter` + SVG `feDisplacementMap`/`feSpecularLighting` (see §11) |

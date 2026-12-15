@@ -179,6 +179,10 @@ and restores them in cleanup blocks. Web search is deferred.
 
 ## Phase 6 — Liquid glass design system
 
+Open the landing page at `/` and the application at `/workspace`. In the app,
+open New workspace to exercise the modal. Tab into the form and press Escape
+to verify the native dialog returns focus to its trigger.
+
 **Manual (this is a visual/UX phase — no PowerShell commands apply):**
 - [ ] Nav bar, chat input, modals, and landing cards show a frosted,
       refractive glass look (not a flat semi-transparent gray box)
@@ -192,6 +196,10 @@ and restores them in cleanup blocks. Web search is deferred.
       don't clip or overflow awkwardly
 
 ## Phase 7 — Landing page: scroll animation & hero background
+
+Check Chromium at desktop, tablet, and mobile widths. Test the CSS fallback
+with WebGL disabled, and emulate reduced motion and reduced transparency
+independently. The source example is the GSAP scroll-scrub sequence.
 
 **Manual:**
 - [ ] Scrolling the landing page reveals text/images progressively (not all
@@ -260,6 +268,19 @@ cd ../../apps/gateway; npm test
 ---
 
 ## Phase 11 — Deployment smoke test
+
+After following [deployment setup](deployment.md), run with a synthetic PDF and
+a known answer that appears in it:
+
+```powershell
+.\scripts\production-smoke.ps1 -WebUrl https://app.example.com -ApiUrl https://api.example.com -TestPdf .\fixture.pdf -Question "What is the evacuation code?" -ExpectedAnswer "cobalt kestrel"
+```
+
+Use the same browser to verify session refresh on the sibling HTTPS origins.
+In the provider consoles confirm the uploaded fixture object exists in the
+private R2 bucket and check `SELECT extname FROM pg_extension WHERE extname='vector';`
+from the managed database. This leaves the synthetic smoke account and fixture
+in production for inspection.
 
 Once deployed, replace `http://localhost:4000` with your production gateway
 URL and rerun the Phase 0–3 checks against it. Additionally:

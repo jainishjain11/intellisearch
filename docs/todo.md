@@ -47,17 +47,21 @@ Goal: the agent picks between knowledge base and tools via MCP. This is the resu
 Goal: a public URL running the Sprint 1–2 app. Later sprints just redeploy.
 - [ ] Production env vars/secrets set on hosts (never committed)
 - [ ] Frontend on Vercel, backend services on Railway/Render/Fly.io, managed Postgres with pgvector
-- [ ] File storage moved off local disk (S3-compatible or the DB host's storage)
+- [x] S3 storage implementation verified locally with object round-trip, database persistence, indexing, and scoped retrieval
+- [ ] Provision the private production object-storage bucket and verify uploaded objects on the hosted service
 - [ ] CORS and API URL verified; run smoke test against production
-- [ ] CI: GitHub Actions build on push
+- [x] GitHub Actions build-on-push workflow configured and build commands exercised locally
+- [ ] Verify the workflow on a GitHub push
 
 ## Sprint 4 — Look and feel 🟡  (test.md Phases 6–7)
 Can start in parallel with Sprints 1–3 as a separate task/worktree touching only the landing page and shared UI components.
-- [ ] `GlassPanel` component (CSS backdrop-filter + SVG displacement), solid fallback, reduced-transparency support
-- [ ] Landing page: Lenis smooth scroll, Framer Motion reveals, GSAP ScrollTrigger for one showpiece sequence
-- [ ] Three.js hero background (nodes/particles motif), respects prefers-reduced-motion
-- [ ] Apply glass styling to nav, chat input, modals
-- [ ] DEFER: third-party WebGL glass library
+- [x] `GlassPanel` component (CSS backdrop-filter + SVG displacement), solid fallback, reduced-transparency support
+- [x] Landing page: Lenis smooth scroll, Framer Motion reveals, GSAP ScrollTrigger for one showpiece sequence
+- [x] Three.js hero background (nodes/particles motif), reduced-motion and WebGL fallbacks
+- [x] Apply glass styling to nav, chat input, modals
+- [x] Verify responsive layouts, modal keyboard access, document upload and cited SSE in Chromium
+- [ ] Cross-browser and representative laptop performance checks
+- Third-party WebGL glass library deferred
 
 ## Sprint 5 — Harden and ship 🟡  (test.md Phases 8, 10, 12)
 - [ ] Workspace-scoped retrieval verified, delete document cascades to chunks (Phase 8)

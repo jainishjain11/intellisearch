@@ -306,6 +306,18 @@ asyncio.run(main())
         }
 
         Check 'Phase 5: stopped and unresponsive MCP services fail gracefully' {
+            $readyProbe = @'
+import asyncio
+import logging
+import sys
+from agent import discover, ToolUnavailable
+logging.disable(logging.CRITICAL)
+try:
+    asyncio.run(discover(sys.argv[1]))
+    print("ready")
+except ToolUnavailable:
+    print("starting")
+'@
             try {
                 Compose stop -t 2 calculator-server | Out-Null
                 $events = @(ChatEvents $script:workspace 'What is 4821 multiplied by 37?')
@@ -313,12 +325,18 @@ asyncio.run(main())
             } finally {
                 Compose start calculator-server | Out-Null
             }
+            WaitReady 'calculator MCP discovery after restart' {
+                ($readyProbe | docker @compose exec -T rag-engine python - calculate) -eq 'ready'
+            }
             try {
                 Compose pause knowledge-base-server | Out-Null
                 $events = @(ChatEvents $script:workspace $question)
                 Assert ($events[-1].event -eq 'error' -and $events[-1].data.message -match 'temporarily unavailable') 'Unresponsive MCP service did not yield a safe error.'
             } finally {
                 Compose unpause knowledge-base-server | Out-Null
+            }
+            WaitReady 'knowledge-base MCP discovery after unpause' {
+                ($readyProbe | docker @compose exec -T rag-engine python - search_documents) -eq 'ready'
             }
             $events = @(ChatEvents $script:workspace 'What is 4821 multiplied by 37?')
             Assert ($events[-1].event -eq 'done') 'The agent did not recover after restarting its tools.'

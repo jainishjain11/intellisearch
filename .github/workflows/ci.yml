@@ -16,6 +16,10 @@ jobs:
         working-directory: apps/web
       - run: npm run lint && npm run build
         working-directory: apps/web
+      - run: npm audit --omit=dev --audit-level high
+        working-directory: apps/web
+      - run: npm audit --omit=dev --audit-level high
+        working-directory: apps/gateway
       - run: |
           node --check apps/gateway/index.js
           node --check apps/gateway/routes.js
