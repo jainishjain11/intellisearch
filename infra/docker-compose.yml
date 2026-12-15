@@ -49,6 +49,18 @@ services:
       - rag_uploads:/app/uploads
       - embedding_cache:/root/.cache/huggingface
 
+  knowledge-base-server:
+    build:
+      context: ../mcp-servers
+      args:
+        SERVER: knowledge-base-server
+
+  calculator-server:
+    build:
+      context: ../mcp-servers
+      args:
+        SERVER: calculator-server
+
   web:
     build:
       context: ../apps/web

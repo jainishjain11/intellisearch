@@ -173,13 +173,30 @@ module.exports = async function routes(app, { db }) {
     if (typeof message !== 'string' || !message.trim() || message.length > 4000) {
       return reply.code(400).send({ message: 'Enter a question of up to 4,000 characters.' })
     }
+    const streaming = request.headers.accept?.split(',').some(type => type.trim().split(';')[0] === 'text/event-stream')
+    const disconnect = new AbortController()
+    reply.raw.once('close', () => disconnect.abort())
     try {
-      const response = await fetch(`${engine}/internal/chat`, {
+      const path = streaming ? '/internal/agent/run' : '/internal/chat'
+      const response = await fetch(engine + path, {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ workspace_id: request.params.id, query: message.trim() }),
-        signal: AbortSignal.timeout(75000)
+        signal: AbortSignal.any([disconnect.signal, AbortSignal.timeout(150000)])
       })
-      if (response.ok) return await response.json()
+      if (response.ok) {
+        if (!streaming) return await response.json()
+        if (response.body && response.headers.get('content-type')?.startsWith('text/event-stream')) {
+          return reply.type('text/event-stream').header('Cache-Control', 'no-cache')
+            .header('X-Accel-Buffering', 'no').send(Readable.fromWeb(response.body))
+        }
+      } else if (!streaming && [422, 503].includes(response.status)) {
+        const body = await response.json()
+        const messages = [
+          'The calculator could not evaluate that expression.',
+          'A required tool is temporarily unavailable. Please try again.',
+        ]
+        if (messages.includes(body.detail)) return reply.code(response.status).send({ message: body.detail })
+      }
     } catch {
       request.log.warn('RAG chat request failed')
     }

@@ -1,8 +1,11 @@
-from contextlib import asynccontextmanager
+import json
+from contextlib import aclosing, asynccontextmanager
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
+from fastapi.responses import StreamingResponse
+from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, StringConstraints
 from python_multipart.exceptions import MultipartParseError
 from starlette.concurrency import run_in_threadpool
@@ -10,8 +13,9 @@ from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 
 from ingestion import MAX_FILE_BYTES, index_document, recover_interrupted, save_document
-from providers import ProviderUnavailable, grounded_answer
-from retrieval import database, relevant, retrieve
+from agent import InvalidCalculation, TOOL_ERROR, ToolUnavailable, answer_query, stream_query
+from providers import ProviderUnavailable
+from retrieval import database, retrieve
 
 
 @asynccontextmanager
@@ -80,8 +84,21 @@ def query(request: Query):
 
 @app.post("/internal/chat")
 async def chat(request: Query):
-    chunks = await run_in_threadpool(retrieve, request.workspace_id, request.query)
     try:
-        return await grounded_answer(request.query, relevant(chunks))
+        return await answer_query(request.query, request.workspace_id)
+    except InvalidCalculation:
+        raise HTTPException(422, "The calculator could not evaluate that expression.") from None
+    except ToolUnavailable:
+        raise HTTPException(503, TOOL_ERROR) from None
     except ProviderUnavailable:
         raise HTTPException(503, "Answer generation is temporarily unavailable.") from None
+
+
+@app.post("/internal/agent/run")
+async def agent_run(request: Query):
+    async def events():
+        async with aclosing(stream_query(request.query, request.workspace_id)) as stream:
+            async for event, payload in stream:
+                yield f"event: {event}\ndata: {json.dumps(jsonable_encoder(payload))}\n\n"
+
+    return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})

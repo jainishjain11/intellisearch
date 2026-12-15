@@ -19,6 +19,46 @@ async function request<T>(path: string, init: RequestInit = {}, token?: string):
   return body as T;
 }
 
+async function streamAnswer(path: string, body: string, token: string, render: (answer: Answer) => void) {
+  const response = await fetch(api + path, {
+    method: "POST", body, credentials: "include",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, Accept: "text/event-stream" },
+  });
+  if (!response.ok || !response.body || !response.headers.get("Content-Type")?.startsWith("text/event-stream")) {
+    const message = (await response.json().catch(() => ({}))).message;
+    throw new Error(message || "Could not start the answer stream.");
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let pending = "";
+  let answer = "";
+  let citations: Citation[] = [];
+  try {
+    while (true) {
+      const next = await reader.read();
+      if (next.done) throw new Error("The answer stream ended before completion.");
+      pending += decoder.decode(next.value, { stream: true });
+      let end: number;
+      while ((end = pending.indexOf("\n\n")) >= 0) {
+        const frame = pending.slice(0, end);
+        pending = pending.slice(end + 2);
+        const event = frame.split("\n").find(line => line.startsWith("event:"))?.slice(6).trim();
+        const data = frame.split("\n").filter(line => line.startsWith("data:")).map(line => line.slice(5)).join("\n");
+        if (!data) continue;
+        const payload = JSON.parse(data);
+        if (event === "error") throw new Error(payload.message);
+        if (event === "token") answer += payload.text;
+        if (event === "citations") citations = payload.citations;
+        if (event === "done") return;
+        render({ answer, citations });
+      }
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
+
 export default function Home() {
   const [token, setToken] = useState("");
   const [checking, setChecking] = useState(true);
@@ -132,7 +172,8 @@ export default function Home() {
     const body = JSON.stringify(Object.fromEntries(new FormData(event.currentTarget)));
     setAnswer(undefined);
     void act("Searching documents…", async () => {
-      setAnswer(await request<Answer>(workspacePath + "/chat", { method: "POST", body }, token));
+      try { await streamAnswer(workspacePath + "/chat", body, token, setAnswer); }
+      catch (error) { setAnswer(undefined); throw error; }
     });
   }
 

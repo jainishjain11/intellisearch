@@ -38,41 +38,111 @@ def invalid_gemini_key(response):
         return False
 
 
-async def complete(messages):
+def provider_requests(messages, **options):
+    for provider, url, default_model in PROVIDERS:
+        key = os.getenv(f"{provider.upper()}_API_KEY")
+        if not key:
+            continue
+        model = default_model if provider == "openrouter" else os.getenv(f"{provider.upper()}_MODEL", default_model)
+        yield provider, url, {
+            "headers": {"Authorization": f"Bearer {key}"},
+            "json": {"model": model, "messages": messages, "temperature": 0, "max_tokens": 768, **options},
+        }
+
+
+def retry_provider(provider, response):
+    status = response.status_code
+    if response.is_success:
+        return False
+    if status in (401, 403, 404, 429) or status >= 500 or (
+        provider == "gemini" and status == 400 and invalid_gemini_key(response)
+    ):
+        logger.warning("LLM fallback provider=%s status=%s", provider, status)
+        return True
+    logger.warning("LLM request rejected provider=%s status=%s", provider, status)
+    raise ProviderUnavailable
+
+
+async def complete_message(messages, **options):
     async with httpx.AsyncClient(timeout=20, follow_redirects=False) as client:
-        for provider, url, model in PROVIDERS:
-            key = os.getenv(f"{provider.upper()}_API_KEY")
-            if not key:
-                continue
-            if provider != "openrouter":
-                model = os.getenv(f"{provider.upper()}_MODEL", model)
+        for provider, url, request in provider_requests(messages, **options):
             try:
-                response = await client.post(
-                    url,
-                    headers={"Authorization": f"Bearer {key}"},
-                    json={"model": model, "messages": messages, "temperature": 0, "max_tokens": 512},
-                )
+                response = await client.post(url, **request)
             except httpx.TransportError:
                 logger.warning("LLM transport failure provider=%s", provider)
                 continue
-            status = response.status_code
-            configuration_error = provider == "gemini" and status == 400 and invalid_gemini_key(response)
-            if status in (401, 403, 404, 429) or status >= 500 or configuration_error:
-                logger.warning("LLM fallback provider=%s status=%s", provider, status)
+            if retry_provider(provider, response):
                 continue
-            if not response.is_success:
-                logger.warning("LLM request rejected provider=%s status=%s", provider, status)
-                raise ProviderUnavailable
             try:
-                text = response.json()["choices"][0]["message"]["content"]
-                if not isinstance(text, str) or not text.strip():
+                message = response.json()["choices"][0]["message"]
+                content = message.get("content")
+                if not message.get("tool_calls") and not (isinstance(content, str) and content.strip()):
                     raise ValueError("Empty provider response")
-            except (KeyError, IndexError, TypeError, ValueError):
+            except (AttributeError, KeyError, IndexError, TypeError, ValueError):
                 logger.warning("LLM unexpected response provider=%s", provider)
                 continue
             logger.info("LLM response provider=%s", provider)
-            return text
+            return message
     raise ProviderUnavailable
+
+
+async def complete(messages):
+    message = await complete_message(messages)
+    text = message.get("content")
+    if not isinstance(text, str) or not text.strip():
+        raise ProviderUnavailable
+    return text
+
+
+async def stream_completion(messages):
+    async with httpx.AsyncClient(timeout=20, follow_redirects=False) as client:
+        for provider, url, request in provider_requests(messages, stream=True):
+            started = False
+            try:
+                async with client.stream("POST", url, **request) as response:
+                    if not response.is_success:
+                        await response.aread()
+                        if retry_provider(provider, response):
+                            continue
+                    finished = False
+                    async for line in response.aiter_lines():
+                        if not line.startswith("data:"):
+                            continue
+                        data = line[5:].strip()
+                        if data == "[DONE]":
+                            finished = True
+                            break
+                        packet = json.loads(data)
+                        if packet.get("error"):
+                            raise ValueError("Provider stream failed")
+                        for choice in packet.get("choices", []):
+                            content = choice.get("delta", {}).get("content")
+                            if isinstance(content, str) and content:
+                                started = True
+                                yield content
+                            if choice.get("finish_reason") == "stop":
+                                finished = True
+                    if started and finished:
+                        logger.info("LLM streamed response provider=%s", provider)
+                        return
+                    if started:
+                        raise ProviderUnavailable
+            except (httpx.TransportError, ValueError, TypeError, AttributeError):
+                logger.warning("LLM stream failure provider=%s", provider)
+                if started:
+                    raise ProviderUnavailable from None
+    raise ProviderUnavailable
+
+
+def citations_for(chunks, identifiers):
+    if not isinstance(identifiers, list) or not all(
+        type(source) is int and 1 <= source <= len(chunks) for source in identifiers
+    ):
+        raise ValueError("Invalid source selection")
+    return [
+        {key: chunk[key] for key in ("document_id", "chunk_id", "filename", "metadata")}
+        for chunk in (chunks[index - 1] for index in dict.fromkeys(identifiers))
+    ]
 
 
 async def grounded_answer(query, chunks):
@@ -94,18 +164,11 @@ async def grounded_answer(query, chunks):
     try:
         data = json.loads(raw)
         answer, identifiers = data["answer"], data["sources"]
-        if not isinstance(answer, str) or not answer.strip() or not isinstance(identifiers, list):
+        if not isinstance(answer, str) or not answer.strip():
             raise ValueError
-        if not all(type(source) is int and 1 <= source <= len(chunks) for source in identifiers):
-            raise ValueError
+        citations = citations_for(chunks, identifiers)
     except (ValueError, TypeError, KeyError):
         raise ProviderUnavailable from None
     if not identifiers:
         return {"answer": UNKNOWN, "citations": []}
-    return {
-        "answer": answer,
-        "citations": [
-            {key: chunk[key] for key in ("document_id", "chunk_id", "filename", "metadata")}
-            for chunk in (chunks[index - 1] for index in dict.fromkeys(identifiers))
-        ],
-    }
+    return {"answer": answer, "citations": citations}
