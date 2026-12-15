@@ -7,6 +7,14 @@ Run these checks phase by phase, right after finishing the matching phase in
 Adjust hostnames/ports if you change them. Replace `<TOKEN>` with a real JWT
 once you have one from the login step.
 
+Run the Sprint 1 smoke checks from the repository root with
+`powershell -NoProfile -File scripts/smoke.ps1`. The live checks send only
+synthetic smoke data and prompts to the configured providers. The
+`-SkipLiveProviders` option disables credentials in the test container,
+restores the normal container afterward, and exits with code 2 when the
+local checks pass and live checks were skipped. Smoke runs create disposable
+accounts and documents in the local database.
+
 ---
 
 ## Phase 0 — Scaffolding & environment
@@ -46,7 +54,6 @@ Invoke-RestMethod -Uri "http://localhost:4000/api/auth/register" -Method Post -B
 $loginBody = @{ email = "test@example.com"; password = "Test1234!" } | ConvertTo-Json
 $response = Invoke-RestMethod -Uri "http://localhost:4000/api/auth/login" -Method Post -Body $loginBody -ContentType "application/json"
 $token = $response.accessToken
-$token
 ```
 
 **Check the authenticated "me" endpoint:**
@@ -136,10 +143,9 @@ Invoke-RestMethod -Uri "http://localhost:4000/api/workspaces/<WORKSPACE_ID>/chat
 
 Since the LLM layer now runs on free tiers with a fallback chain
 (Groq → Gemini → OpenRouter), also confirm the fallback actually works:
-temporarily set an invalid `GROQ_API_KEY` in `.env`, restart the rag-engine,
-and re-run the chat query below — it should silently succeed via Gemini
-instead of erroring out. Check `docker compose logs -f rag-engine` to
-confirm which provider actually served the request.
+run the isolated fallback check in `scripts/smoke.ps1`. It overrides Groq
+in a one-off container and checks the recorded provider name for a successful
+Gemini response. The saved environment files are untouched.
 
 
 **Ask a math question (should trigger the calculator tool, not the KB):**

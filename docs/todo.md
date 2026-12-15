@@ -21,11 +21,22 @@ Goal: log in, upload a PDF, ask a question, get a cited answer. UI can be plain.
   - [x] Gateway and RAG engine health endpoints return HTTP 200 when started locally
   - [x] Next.js starter page returns HTTP 200 when started locally
   - [x] Build and start the Compose stack, verify frontend and both health endpoints in Compose, and confirm pgvector is installed
-- [ ] Phase 1: register/login/me (JWT), workspace create/list, minimal login page + protected route
-- [ ] Phase 2: upload (type/size validation), text extraction, chunking, local embeddings (`all-MiniLM-L6-v2`), store in `chunks`, status tracking
+- [x] Phase 1: register/login/me (JWT), workspace create/list, minimal login page + protected route
+- [x] Phase 2: upload (type/size validation), text extraction, chunking, local embeddings (`all-MiniLM-L6-v2`), store in `chunks`, status tracking
 - [ ] Phase 3: top-k retrieval, LLM provider chain (Groq → Gemini → OpenRouter), answer with citations, "no relevant info" fallback
-- [ ] Bare chat page: upload box, question box, answer + citations (non-streaming)
+  - [x] Top-k retrieval, workspace isolation, and honest fallback for unrelated and empty-workspace questions
+  - [x] Provider routing and citation validation with simulated HTTP responses
+  - [x] Live OpenRouter fallback and cited PDF answer with the expected document and chunk IDs
+  - [ ] Live Groq generation and invalid-Groq → Gemini fallback
+- [x] Bare chat page: upload box, question box, answer + citations (non-streaming)
 - [ ] `scripts/smoke.ps1`: PowerShell script that runs the test.md Phase 0–3 commands in one go
+  - [x] Script runs local acceptance checks in sequence
+  - [ ] Full run exits successfully with live checks enabled
+
+Sprint 1 is blocked at the live provider gate. Replace `GROQ_API_KEY` and
+`GEMINI_API_KEY` in `services/rag-engine/.env`. The Compose credential probes
+returned Groq HTTP 401 (`invalid_api_key`) and Gemini HTTP 400
+(`API_KEY_INVALID`). Run the full smoke script again before starting Sprint 2.
 
 ## Sprint 2 — Agent + MCP 🔴  (test.md Phases 4–5)
 Goal: the agent picks between knowledge base and tools via MCP. This is the resume differentiator.

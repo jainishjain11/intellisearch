@@ -23,11 +23,17 @@ def invalid_gemini_key(response):
         body = response.json()
         if isinstance(body, list) and len(body) == 1:
             body = body[0]
-        details = body["error"]["details"]
+        error = body["error"]
+        if not isinstance(error, dict):
+            return False
+        # Gemini's OpenAI-compatible endpoint can omit the native ErrorInfo details.
+        message = error.get("message", "")
+        if error.get("status") == "INVALID_ARGUMENT" and isinstance(message, str) and "api key" in message.lower():
+            return True
         return any(item.get("reason") in {
             "API_KEY_INVALID", "API_KEY_EXPIRED", "API_KEY_SERVICE_BLOCKED",
             "API_KEY_HTTP_REFERRER_BLOCKED", "API_KEY_IP_ADDRESS_BLOCKED",
-        } for item in details if isinstance(item, dict))
+        } for item in error.get("details", []) if isinstance(item, dict))
     except (TypeError, KeyError, ValueError):
         return False
 
