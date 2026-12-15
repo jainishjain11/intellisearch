@@ -13,3 +13,9 @@ Open the web app at http://localhost:3000. The gateway listens on port 4000. Pos
 Set a random secret of at least 32 bytes as `JWT_SECRET` in `apps/gateway/.env`.
 Put your provider keys in `services/rag-engine/.env`. The first upload may take
 longer while the RAG engine downloads the local embedding model.
+
+The browser streams cited answers from the gateway. The gateway also serves
+JSON answers for API clients. The calculator and knowledge base communicate
+with the RAG engine over MCP inside the Compose network.
+
+Run both sprint acceptance suites with `powershell -NoProfile -File scripts/smoke.ps1`.

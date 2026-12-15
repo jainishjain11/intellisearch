@@ -64,6 +64,23 @@ function WaitReady($Name, [scriptblock]$Probe) {
     throw "$Name did not become ready."
 }
 
+function ChatEvents($Workspace, $Message) {
+    $body = Join-Path $fixture 'question.json'
+    [IO.File]::WriteAllText($body, (@{message=$Message} | ConvertTo-Json -Compress))
+    $uri = "$api/api/workspaces/$Workspace/chat"
+    $options = @('--silent','--show-error','--fail','--no-buffer','--max-time','150',
+        '-H',"Authorization: Bearer $script:token",'-H','Accept: text/event-stream',
+        '-H','Content-Type: application/json','--data-binary',"@$body")
+    $lines = curl.exe @options $uri
+    Assert ($LASTEXITCODE -eq 0) 'The SSE request failed.'
+    foreach ($line in $lines) {
+        if ($line.StartsWith('event: ')) { $event = $line.Substring(7) }
+        if ($line.StartsWith('data: ')) {
+            [pscustomobject]@{ event=$event; data=($line.Substring(6) | ConvertFrom-Json) }
+        }
+    }
+}
+
 function Upload($Name, $Mime, $Status) {
     $file = Join-Path $fixture $Name
     $uri = "$api/api/workspaces/$script:workspace/documents"
@@ -93,13 +110,20 @@ services:
     Check 'Phase 0: containers, HTTP health and pgvector' {
         if (!$UseRunningStack) { Compose up --build -d | Out-Null }
         $running = @(Compose ps --status running --services)
-        foreach ($name in @('gateway', 'web', 'rag-engine', 'postgres')) {
+        foreach ($name in @('gateway', 'web', 'rag-engine', 'postgres', 'knowledge-base-server', 'calculator-server')) {
             Assert ($name -in $running) "$name is not running."
         }
         WaitReady 'Gateway' { (Api Get '/health').status -eq 'ok' }
         WaitReady 'Web app' { (Invoke-WebRequest 'http://localhost:3000/' -UseBasicParsing -TimeoutSec 10).StatusCode -eq 200 }
         WaitReady 'RAG engine on the Compose network' {
-            (Compose exec -T rag-engine python -c "from urllib.request import urlopen; print(urlopen('http://rag-engine:8000/health').status)") -eq '200'
+            $probe = @'
+from urllib.request import urlopen
+try:
+    print(urlopen("http://rag-engine:8000/health", timeout=2).status)
+except OSError:
+    print("starting")
+'@
+            ($probe | docker @compose exec -T rag-engine python -) -eq '200'
         }
         $ext = Compose exec -T postgres psql -w -U postgres -d intellisearch -At -v ON_ERROR_STOP=1 -c "SELECT extname FROM pg_extension WHERE extname='vector';"
         Assert ($ext -eq 'vector') 'pgvector is missing.'
@@ -178,10 +202,12 @@ services:
         $chunk = $result.chunks[0]
         Assert ($chunk.document_id -eq $script:pdf -and $chunk.metadata.page -eq 1 -and $chunk.content -match 'cobalt kestrel') 'Retrieval did not find the fact and page.'
         $script:chunk = $chunk.chunk_id
-        $blank = Api Post "/api/workspaces/$script:empty/chat" @{message=$question} $script:token
-        Assert ($blank.answer -eq $unknown -and !$blank.citations) 'An empty workspace returned information.'
-        $unrelated = Api Post "/api/workspaces/$script:workspace/chat" @{message='How did the Jurassic sauropods evolve?'} $script:token
-        Assert ($unrelated.answer -eq $unknown -and !$unrelated.citations) 'An unrelated question returned information.'
+        if (!$SkipLiveProviders) {
+            $blank = Api Post "/api/workspaces/$script:empty/chat" @{message=$question} $script:token
+            Assert ($blank.answer -eq $unknown -and !$blank.citations) 'An empty workspace returned information.'
+            $unrelated = Api Post "/api/workspaces/$script:workspace/chat" @{message='How did the Jurassic sauropods evolve?'} $script:token
+            Assert ($unrelated.answer -eq $unknown -and !$unrelated.citations) 'An unrelated question returned information.'
+        }
     }
 
     Check 'Phase 3: mock-transport fallback ordering and citation validation' {
@@ -224,6 +250,106 @@ except ProviderUnavailable:
             }
         } else {
             Write-Host 'SKIP Phase 3: OpenRouter key is optional and unset'
+        }
+    }
+
+    if (!$SkipLiveProviders -and $script:liveFailures -eq 0) {
+        Check 'Phase 5: MCP discovery, exact arithmetic and tool errors' {
+            $probe = @'
+import asyncio
+from agent import discover, invoke, InvalidCalculation
+async def main():
+    for tool in ("calculate", "search_documents"):
+        assert (await discover(tool))["function"]["name"] == tool
+    assert (await invoke("calculate", {"expression": "4821*37"}))["result"] == "178377"
+    for expression in ("1/0", "sum([1, 2])"):
+        try:
+            await invoke("calculate", {"expression": expression})
+        except InvalidCalculation:
+            pass
+        else:
+            raise AssertionError("Invalid arithmetic was accepted")
+asyncio.run(main())
+'@
+            $probe | docker @compose exec -T rag-engine python -
+            Assert ($LASTEXITCODE -eq 0) 'MCP protocol discovery or error handling failed.'
+        }
+
+        Check 'Phase 5: agent invokes calculator with exact result' {
+            $events = @(ChatEvents $script:workspace 'What is 4821 multiplied by 37?')
+            Assert (($events | Where-Object event -eq 'done').data.tool -eq 'calculate') 'The agent did not invoke the calculator.'
+            Assert ((($events | Where-Object event -eq 'token').data.text -join '') -eq '178377') 'The calculator output is incorrect.'
+            $invalid = @(ChatEvents $script:workspace 'Use the calculator to evaluate 1/0.')
+            Assert ($invalid[-1].event -eq 'error' -and $invalid[-1].data.message -match 'could not evaluate') 'An invalid calculation did not produce a clean error.'
+        }
+
+        Check 'Phases 4-5: knowledge-base MCP and progressive SSE citations' {
+            $events = @(ChatEvents $script:workspace $question)
+            $tokens = @($events | Where-Object event -eq 'token')
+            Assert ($events[-1].event -eq 'done' -and $events[-1].data.tool -eq 'search_documents') 'Knowledge-base MCP tool did not finish.'
+            Assert ($tokens.Count -ge 2 -and ($tokens.data.text -join '') -match 'cobalt kestrel') 'Expected multiple streamed answer pieces containing the known fact.'
+            $citations = ($events | Where-Object event -eq 'citations').data.citations
+            Assert ($citations | Where-Object { $_.document_id -eq $script:pdf -and $_.chunk_id -eq $script:chunk }) 'Streamed citations do not match the PDF and chunk.'
+        }
+
+        Check 'Phase 5: unrelated question and workspace boundaries over SSE' {
+            $cases = @(
+                @{workspace=$script:empty; question=$question}
+                @{workspace=$script:workspace; question='How did the Jurassic sauropods evolve?'}
+            )
+            foreach ($case in $cases) {
+                $events = @(ChatEvents $case.workspace $case.question)
+                Assert ($events[-1].event -eq 'done') 'The no-answer stream did not finish.'
+                Assert ((($events | Where-Object event -eq 'token').data.text -join '') -eq $unknown) 'An unsupported question returned information.'
+                Assert (!($events | Where-Object event -eq 'citations').data.citations) 'An unsupported question returned citations.'
+            }
+        }
+
+        Check 'Phase 5: stopped and unresponsive MCP services fail gracefully' {
+            try {
+                Compose stop -t 2 calculator-server | Out-Null
+                $events = @(ChatEvents $script:workspace 'What is 4821 multiplied by 37?')
+                Assert ($events[-1].event -eq 'error' -and $events[-1].data.message -match 'temporarily unavailable') 'Stopped MCP service did not yield a safe error.'
+            } finally {
+                Compose start calculator-server | Out-Null
+            }
+            try {
+                Compose pause knowledge-base-server | Out-Null
+                $events = @(ChatEvents $script:workspace $question)
+                Assert ($events[-1].event -eq 'error' -and $events[-1].data.message -match 'temporarily unavailable') 'Unresponsive MCP service did not yield a safe error.'
+            } finally {
+                Compose unpause knowledge-base-server | Out-Null
+            }
+            $events = @(ChatEvents $script:workspace 'What is 4821 multiplied by 37?')
+            Assert ($events[-1].event -eq 'done') 'The agent did not recover after restarting its tools.'
+        }
+
+        Check 'Phase 4: client disconnect leaves gateway available' {
+            $program = @'
+const fs = require('node:fs');
+const data = JSON.parse(fs.readFileSync(0, 'utf8').trim());
+async function run() {
+  const controller = new AbortController();
+  const url = 'http://gateway:4000';
+  const response = await fetch(url + '/api/workspaces/' + data.workspace + '/chat', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + data.token, Accept: 'text/event-stream', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message: data.question }),
+    signal: AbortSignal.any([controller.signal, AbortSignal.timeout(60000)]),
+  });
+  if (!response.ok) throw new Error();
+  const reader = response.body.getReader();
+  const first = await reader.read();
+  if (first.done || !first.value.length) throw new Error();
+  controller.abort();
+  await reader.cancel().catch(() => {});
+  if (!(await fetch(url + '/health')).ok) throw new Error();
+}
+run().catch(() => { process.exitCode = 1; });
+'@
+            @{workspace=$script:workspace; token=$script:token; question=$question} | ConvertTo-Json -Compress |
+                docker @compose exec -T gateway node -e $program
+            Assert ($LASTEXITCODE -eq 0) 'Disconnect check failed or gateway stopped responding.'
         }
     }
 

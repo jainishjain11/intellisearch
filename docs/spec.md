@@ -55,7 +55,7 @@ User → Next.js frontend (:3000)
         → Python RAG/agent engine (:8000)  [FastAPI, internal only]
            → PostgreSQL + pgvector (:5432)  [documents, chunks, embeddings]
            → LLM API (Groq → Gemini → OpenRouter)
-           → MCP tool servers (knowledge-base, web-search, calculator)
+           → MCP tool servers (knowledge base, calculator)
 ```
 
 The gateway is the only publicly exposed API. The RAG engine and MCP servers
@@ -74,9 +74,9 @@ are internal-only services reachable within the Docker network.
 | Tool layer | Model Context Protocol (MCP) — custom servers |
 | Database | PostgreSQL 16 + pgvector extension |
 | Embeddings | Self-hosted, open-source: `sentence-transformers` (`all-MiniLM-L6-v2`) — free, unlimited, no API dependency |
-| LLM (primary) | Groq free tier — Llama 3.3 70B / gpt-oss-120b, no credit card, fast inference |
+| LLM (primary) | Groq free tier — `openai/gpt-oss-120b` |
 | LLM (fallback 1) | Google Gemini API free tier — Gemini 2.5/3.x Flash, 1M-token context, multimodal |
-| LLM (fallback 2) | OpenRouter free-tier models — wide variety, last-resort lane |
+| LLM (fallback 2) | OpenRouter’s free-only `openrouter/free` route |
 | LLM (local dev, optional) | Ollama running Llama 3.1 or DeepSeek locally — unlimited, offline, zero rate limits while developing |
 | Auth | Custom JWT (access + refresh token) or Clerk |
 | File storage | Local disk (MVP) → S3-compatible bucket (deployment) |
@@ -177,7 +177,7 @@ GET    /health
 ```
 POST /internal/ingest        # chunk + embed + store a document
 POST /internal/query         # retrieve top-k chunks for a query
-POST /internal/chat          # non-streaming grounded answer in Sprint 1
+POST /internal/chat          # JSON answer for API clients
 POST /internal/agent/run     # run the agent loop (retrieval + tool calls + generation)
 GET  /health
 ```
@@ -206,10 +206,17 @@ GET  /health
 | `web-search-server` | `web_search(query)` | For questions outside the knowledge base |
 | `calculator-server` | `calculate(expression)` | For numeric/math questions |
 
-Each is a standalone MCP server (stdio or SSE transport) registered with the
-agent orchestrator. Adding a new tool later should only require writing a new
-MCP server, not touching the orchestrator's core loop — this is the point of
-using MCP instead of hardcoded function calling.
+Sprint 2 runs the knowledge base and calculator as separate internal services
+using the MCP SDK over Streamable HTTP. The RAG engine discovers tools with
+`tools/list` and invokes them with `tools/call`. The gateway authorizes the
+workspace before calling the RAG engine. The agent supplies that workspace ID
+to the knowledge-base tool. The web-search server is deferred.
+
+The chat endpoint streams `token`, `citations`, and `done` events when the
+client sends `Accept: text/event-stream`. A failure terminates the stream
+with an `error` event carrying a user-facing message. Document answers stream
+provider text after the engine validates the selected source IDs. JSON clients
+can continue using the same endpoint without the SSE header.
 
 ## 11. Liquid glass design system
 

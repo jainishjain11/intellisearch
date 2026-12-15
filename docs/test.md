@@ -7,13 +7,13 @@ Run these checks phase by phase, right after finishing the matching phase in
 Adjust hostnames/ports if you change them. Replace `<TOKEN>` with a real JWT
 once you have one from the login step.
 
-Run the Sprint 1 smoke checks from the repository root with
+Run Sprint 1 and Sprint 2 acceptance checks from the repository root with
 `powershell -NoProfile -File scripts/smoke.ps1`. The live checks send only
 synthetic smoke data and prompts to the configured providers. The
 `-SkipLiveProviders` option disables credentials in the test container,
 restores the normal container afterward, and exits with code 2 when the
-local checks pass and live checks were skipped. Smoke runs create disposable
-accounts and documents in the local database.
+local checks pass and provider-dependent checks were skipped. Smoke runs
+create disposable accounts and documents in the local database.
 
 ---
 
@@ -131,7 +131,10 @@ Invoke-RestMethod -Uri "http://localhost:4000/api/workspaces/<WORKSPACE_ID>/chat
 
 ## Phase 4 — Streaming
 
-**Manual only** (streaming is best verified visually):
+The smoke suite verifies multiple answer events, citations, completion,
+error framing, and that disconnecting a client leaves the gateway available.
+
+**Browser verification:**
 - [ ] In the browser, tokens appear incrementally rather than all at once
 - [ ] Network tab shows an `EventStream`/SSE connection, not one blocking request
 - [ ] Closing the browser tab mid-stream doesn't crash the backend
@@ -164,9 +167,13 @@ Invoke-RestMethod -Uri "http://localhost:4000/api/workspaces/<WORKSPACE_ID>/chat
 
 **Manual:**
 - [ ] Backend logs show which MCP tool was called for each of the above
-- [ ] A question needing current/external info correctly triggers `web-search-server`
-- [ ] Stopping one MCP server (e.g. `docker compose stop calculator-server`) and
-      re-asking a math question fails gracefully, not with a raw stack trace
+- [ ] An unrelated question returns the unknown response with no citations
+- [ ] A stopped calculator and a paused knowledge-base server each return a
+      user-facing error. After restart or unpause, the next request succeeds
+- [ ] Invalid arithmetic produces a clean error message
+
+The smoke suite temporarily stops and pauses the two local MCP containers
+and restores them in cleanup blocks. Web search is deferred.
 
 ---
 

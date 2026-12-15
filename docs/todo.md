@@ -35,11 +35,13 @@ Goal: log in, upload a PDF, ask a question, get a cited answer. UI can be plain.
 
 ## Sprint 2 — Agent + MCP 🔴  (test.md Phases 4–5)
 Goal: the agent picks between knowledge base and tools via MCP. This is the resume differentiator.
-- [ ] `knowledge-base-server` and `calculator-server` as MCP servers
-- [ ] Agent loop: decide tool call vs direct answer, log which tool was used
-- [ ] Verify: math question → calculator, document question → knowledge base
-- [ ] Streaming responses (SSE) in gateway and chat UI
-- [ ] `web-search-server` — DEFER unless Sprint 2 finishes early
+- [x] `knowledge-base-server` and `calculator-server` as MCP servers
+- [x] Agent loop: decide tool call vs direct answer, log which tool was used
+- [x] Verify: math question → calculator, document question → knowledge base
+- [x] Verify workspace isolation, honest no-answer behavior, and recovery after tool errors or outages
+- [x] Streaming responses (SSE) in gateway and chat UI, including citations, error and completion events, and disconnect handling
+- [x] Full Sprint 1–2 smoke script passes with live provider checks
+- `web-search-server` — deferred from Sprint 2
 
 ## Sprint 3 — Get it live early 🔴  (test.md Phase 11, pulled forward)
 Goal: a public URL running the Sprint 1–2 app. Later sprints just redeploy.
