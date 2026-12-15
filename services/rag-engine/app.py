@@ -3,8 +3,8 @@ from contextlib import aclosing, asynccontextmanager
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
-from fastapi.responses import StreamingResponse
+from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Request
+from fastapi.responses import Response, StreamingResponse
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, StringConstraints
 from python_multipart.exceptions import MultipartParseError
@@ -12,7 +12,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 
-from ingestion import MAX_FILE_BYTES, index_document, recover_interrupted, save_document
+from ingestion import MAX_FILE_BYTES, delete_document, index_document, recover_interrupted, save_document
 from agent import InvalidCalculation, TOOL_ERROR, ToolUnavailable, answer_query, stream_query
 from providers import ProviderUnavailable
 from retrieval import database, retrieve
@@ -82,6 +82,11 @@ async def ingest(request: Request, workspace_id: UUID, uploaded_by: UUID, tasks:
 @app.post("/internal/query")
 def query(request: Query):
     return {"chunks": retrieve(request.workspace_id, request.query)}
+
+
+@app.delete("/internal/documents/{document_id}")
+def remove_document(document_id: UUID, x_owner_id: Annotated[UUID, Header()]):
+    return Response(status_code=delete_document(document_id, x_owner_id))
 
 
 @app.post("/internal/chat")

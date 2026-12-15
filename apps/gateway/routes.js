@@ -146,6 +146,25 @@ module.exports = async function routes(app, { db }) {
     return rows
   })
 
+  app.delete('/api/documents/:id', { preHandler: authenticate }, async (request, reply) => {
+    const { id } = request.params
+    if (!uuid.test(id)) return reply.code(404).send({ message: 'Document not found.' })
+    try {
+      const response = await fetch(`${engine}/internal/documents/${id}`, {
+        method: 'DELETE', headers: { 'x-owner-id': request.session.user.id },
+        signal: AbortSignal.timeout(30000)
+      })
+      if (response.ok) return reply.code(204).send()
+      if (response.status === 404) return reply.code(404).send({ message: 'Document not found.' })
+      if (response.status === 409) {
+        return reply.code(409).send({ message: 'Wait for indexing to finish before deleting this document.' })
+      }
+    } catch {
+      request.log.warn('Document deletion failed')
+    }
+    return reply.code(503).send({ message: 'Document deletion is temporarily unavailable.' })
+  })
+
   app.addContentTypeParser(/^multipart\/form-data(?:;|$)/i, (_request, payload, done) => done(null, payload))
   app.post('/api/workspaces/:id/documents', workspace, async (request, reply) => {
     if (Number(request.headers['content-length']) > 20 * 1024 * 1024 + 64 * 1024) {
@@ -169,7 +188,9 @@ module.exports = async function routes(app, { db }) {
     }
   })
 
-  app.post('/api/workspaces/:id/chat', workspace, async (request, reply) => {
+  app.post('/api/workspaces/:id/chat', {
+    ...workspace, config: { rateLimit: { max: 60, timeWindow: '1 minute' } }
+  }, async (request, reply) => {
     const { message } = request.body || {}
     if (typeof message !== 'string' || !message.trim() || message.length > 4000) {
       return reply.code(400).send({ message: 'Enter a question of up to 4,000 characters.' })

@@ -29,6 +29,38 @@ def recover_interrupted():
         connection.execute("UPDATE documents SET status='failed' WHERE status IN ('pending', 'indexing')")
 
 
+def delete_document(document_id, owner_id):
+    with database().connection() as connection:
+        document = connection.execute(
+            """SELECT d.status, d.storage_path, d.workspace_id, d.filename
+               FROM documents d JOIN workspaces w ON w.id=d.workspace_id
+               WHERE d.id=%s AND w.owner_id=%s FOR UPDATE OF d""",
+            (document_id, owner_id),
+        ).fetchone()
+        if not document:
+            return 404
+        if document["status"] in ("pending", "indexing"):
+            return 409
+        name = f"{document_id}{Path(document['filename']).suffix.lower()}"
+        stored = document["storage_path"]
+        if stored.startswith("s3://"):
+            store = object_store()
+            if store is None:
+                raise RuntimeError("The document bucket is not configured")
+            client, bucket = store
+            key = f"{document['workspace_id']}/{name}"
+            if stored != f"s3://{bucket}/{key}":
+                raise RuntimeError("The document storage reference is inconsistent")
+            client.delete_object(Bucket=bucket, Key=key)
+        else:
+            path = UPLOAD_DIR / name
+            if Path(stored) != path:
+                raise RuntimeError("The document storage reference is inconsistent")
+            path.unlink(missing_ok=True)
+        connection.execute("DELETE FROM documents WHERE id=%s", (document_id,))
+        return 204
+
+
 def extract(path, suffix):
     if suffix == ".pdf":
         with path.open("rb") as file:

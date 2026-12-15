@@ -20,9 +20,12 @@ jobs:
         working-directory: apps/web
       - run: npm audit --omit=dev --audit-level high
         working-directory: apps/gateway
+      - run: npm ci && npm test
+        working-directory: apps/gateway
       - run: |
           node --check apps/gateway/index.js
           node --check apps/gateway/routes.js
           python -m compileall -q services/rag-engine mcp-servers
           docker compose -f infra/docker-compose.yml config --quiet
           docker compose -f infra/docker-compose.yml build
+      - run: docker compose -f infra/docker-compose.yml run --rm --no-deps rag-engine sh -c 'pip install pytest && python -m pytest -q'

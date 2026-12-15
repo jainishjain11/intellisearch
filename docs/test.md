@@ -230,6 +230,11 @@ cause of regressions here.
 
 ## Phase 8 — Multi-document / workspace scoping
 
+The local smoke script tests owner-only deletion through `DELETE /api/documents/:id`
+and verifies that PostgreSQL cascades removal to chunks. In the workspace,
+use Delete beside an indexed or failed document and confirm the prompt.
+An upload still being indexed can be deleted after indexing completes.
+
 **Manual:**
 - [ ] Upload a second, unrelated document to a second workspace
 - [ ] Confirm a query in workspace A never returns citations from workspace B's documents
@@ -255,9 +260,8 @@ Invoke-RestMethod -Uri "http://localhost:4000/api/admin/documents" -Method Get -
 ## Phase 10 — Hardening
 
 ```powershell
-# Run automated test suites
-cd services/rag-engine; pytest -v
-cd ../../apps/gateway; npm test
+npm --prefix apps/gateway test
+docker compose -f infra/docker-compose.yml run --rm --no-deps rag-engine sh -c 'pip install pytest && python -m pytest -q'
 ```
 
 **Manual:**
@@ -303,5 +307,6 @@ Invoke-RestMethod -Uri "https://<your-production-domain>/health" -Method Get
 
 - [ ] README renders correctly on GitHub (check images/links)
 - [ ] A person with no context can follow the README and get the project running locally
-- [ ] Demo walkthrough recording covers: the landing page scroll experience →
-      upload → ask a KB question → ask a math question → show the admin dashboard
+- [x] The [demo walkthrough](screenshots/walkthrough.webm) covers the landing
+      page, upload and indexing, a cited knowledge-base answer, and a calculator
+      answer. Admin is deferred.

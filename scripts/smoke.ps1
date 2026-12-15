@@ -149,7 +149,7 @@ except OSError:
         Assert ($script:workspace -in @(Api Get '/api/workspaces' $null $script:token).id) 'Workspace is missing.'
         $other = @{email="other-$email"; password=$password; name='Other User'}
         Api Post '/api/auth/register' $other | Out-Null
-        $otherToken = (Api Post '/api/auth/login' $other).accessToken
+        $script:otherToken = (Api Post '/api/auth/login' $other).accessToken
         ExpectStatus 404 { Api Get "/api/workspaces/$script:workspace/documents" $null $otherToken }
         ExpectStatus 404 { Api Post "/api/workspaces/$script:workspace/chat" @{message=$question} $otherToken }
     }
@@ -369,6 +369,22 @@ run().catch(() => { process.exitCode = 1; });
                 docker @compose exec -T gateway node -e $program
             Assert ($LASTEXITCODE -eq 0) 'Disconnect check failed or gateway stopped responding.'
         }
+    }
+
+    Check 'Phase 8: owner-only deletion cascades to indexed chunks' {
+        $path = "/api/documents/$script:pdf"
+        ExpectStatus 404 { Api Delete $path $null $script:otherToken }
+        Api Delete $path $null $script:token | Out-Null
+        ExpectStatus 404 { Api Delete $path $null $script:token }
+        $documents = (Api Get "/api/workspaces/$script:workspace/documents" $null $script:token)
+        Assert ($script:pdf -notin $documents.id -and $documents.Count -eq 3) 'Deletion altered the wrong documents.'
+        $remaining = Compose exec -T postgres psql -w -U postgres -d intellisearch -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM chunks WHERE document_id='$script:pdf';"
+        Assert ($remaining -eq '0') 'A deleted document still has indexed chunks.'
+    }
+
+    Check 'Phase 10: invalid access token and blank chat request return clean errors' {
+        ExpectStatus 401 { Api Get '/api/auth/me' $null 'invalid-smoke-token' }
+        ExpectStatus 400 { Api Post "/api/workspaces/$script:workspace/chat" @{message='   '} $script:token }
     }
 
     Check 'Phase 1: logout revokes the session' {

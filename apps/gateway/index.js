@@ -5,6 +5,9 @@ const { Pool } = require('pg')
 require('dotenv').config({ quiet: true })
 
 fastify.setErrorHandler((error, request, reply) => {
+  if (error.statusCode === 429) {
+    return reply.code(429).send({ message: 'Too many requests. Please wait before trying again.' })
+  }
   if (error.statusCode >= 400 && error.statusCode < 500) {
     return reply.code(error.statusCode).send({ message: 'The request could not be processed.' })
   }
@@ -43,6 +46,10 @@ const start = async () => {
     await fastify.register(require('@fastify/cors'), {
       origin: process.env.WEB_ORIGIN || 'http://localhost:3000',
       credentials: true
+    })
+    await fastify.register(require('@fastify/rate-limit'), {
+      max: 120, timeWindow: '1 minute',
+      allowList: request => !request.url.startsWith('/api/')
     })
     await fastify.register(require('./routes'), { db })
     const port = process.env.PORT || 4000

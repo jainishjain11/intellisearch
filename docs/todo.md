@@ -64,11 +64,13 @@ Can start in parallel with Sprints 1–3 as a separate task/worktree touching on
 - Third-party WebGL glass library deferred
 
 ## Sprint 5 — Harden and ship 🟡  (test.md Phases 8, 10, 12)
-- [ ] Workspace-scoped retrieval verified, delete document cascades to chunks (Phase 8)
-- [ ] Rate limiting, error handling (bad file, empty query, expired token), a few pytest/jest tests (Phase 10)
-- [ ] README with architecture diagram and screenshots, demo recording (Phase 12)
+- [x] Workspace-scoped retrieval verified across populated workspaces, and owner-only document deletion removes originals and cascades to chunks (Phase 8)
+- [x] Rate limiting, bad-file, empty-query and expired-token handling verified with pytest, Jest, and local smoke tests (Phase 10)
+- [x] README with architecture diagram, screenshots, and local demo recording (Phase 12)
 - [ ] Redeploy and re-run production smoke test
-- [ ] Admin dashboard (Phase 9) — DEFER, only if time remains
+- Admin dashboard (Phase 9) — deferred
+
+Production redeploy and smoke verification require an authorized hosted target.
 
 ---
 

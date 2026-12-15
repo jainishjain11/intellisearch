@@ -171,6 +171,15 @@ export default function Home() {
     });
   }
 
+  function removeDocument(document: IndexedDocument) {
+    if (!window.confirm(`Delete "${document.filename}" and its indexed text?`)) return;
+    void act("Deleting document…", async () => {
+      await request(`/api/documents/${document.id}`, { method: "DELETE" }, token);
+      setDocuments(list => list.filter(item => item.id !== document.id));
+      setAnswer(undefined);
+    });
+  }
+
   function ask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const body = JSON.stringify(Object.fromEntries(new FormData(event.currentTarget)));
@@ -248,6 +257,8 @@ export default function Home() {
               {documents.length ? <ul className="divide-y rounded border">
                 {documents.map(document => <li className="flex justify-between gap-4 p-3" key={document.id}>
                   <span className="break-all">{document.filename}</span><span role="status">{document.status}</span>
+                  <button type="button" aria-label={`Delete ${document.filename}`} onClick={() => removeDocument(document)}
+                    disabled={!!pending || document.status === "pending" || document.status === "indexing"}>Delete</button>
                 </li>)}
               </ul> : <p>No documents in this workspace.</p>}
             </section>
