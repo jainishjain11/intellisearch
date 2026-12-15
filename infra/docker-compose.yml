@@ -7,12 +7,18 @@ services:
       POSTGRES_DB: intellisearch
     volumes:
       - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql
+      - ./postgres/001-core.sql:/docker-entrypoint-initdb.d/001-core.sql:ro
       - postgres16_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "intellisearch"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
 
   gateway:
     build:
-      context: ../apps/gateway
-      dockerfile: Dockerfile
+      context: ..
+      dockerfile: apps/gateway/Dockerfile
     ports:
       - "4000:4000"
     env_file:
@@ -20,7 +26,13 @@ services:
       - path: ../apps/gateway/.env
         required: false
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
 
   rag-engine:
     build:
@@ -31,7 +43,11 @@ services:
       - path: ../services/rag-engine/.env
         required: false
     depends_on:
-      - postgres
+      gateway:
+        condition: service_healthy
+    volumes:
+      - rag_uploads:/app/uploads
+      - embedding_cache:/root/.cache/huggingface
 
   web:
     build:
@@ -48,3 +64,5 @@ services:
 
 volumes:
   postgres16_data:
+  rag_uploads:
+  embedding_cache:

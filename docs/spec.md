@@ -130,7 +130,8 @@ intellisearch/
 ```sql
 organizations(id, name, created_at)
 users(id, org_id, email, password_hash, name, role, created_at)
-workspaces(id, org_id, name, created_at)
+workspaces(id, org_id, owner_id, name, created_at)
+sessions(id, user_id, expires_at)
 documents(id, workspace_id, filename, storage_path, status, uploaded_by, created_at)
 chunks(id, document_id, content, embedding vector(384), chunk_index, metadata jsonb)
 conversations(id, workspace_id, user_id, title, created_at)
@@ -143,11 +144,15 @@ messages(id, conversation_id, role, content, citations jsonb, created_at)
 `all-MiniLM-L6-v2` produces 384-dimensional vectors. Use that dimension in
 schema and migrations, query vectors, and embedding validation.
 
+The local app uses one organization. Document, retrieval, and workspace
+requests are restricted to the workspace owner.
+
 ## 8. API surface (gateway, public)
 
 ```
 POST   /api/auth/register
 POST   /api/auth/login
+POST   /api/auth/refresh
 POST   /api/auth/logout
 GET    /api/auth/me
 
@@ -172,6 +177,7 @@ GET    /health
 ```
 POST /internal/ingest        # chunk + embed + store a document
 POST /internal/query         # retrieve top-k chunks for a query
+POST /internal/chat          # non-streaming grounded answer in Sprint 1
 POST /internal/agent/run     # run the agent loop (retrieval + tool calls + generation)
 GET  /health
 ```

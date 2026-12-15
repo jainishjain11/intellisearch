@@ -1,0 +1,9 @@
+**
+!apps/
+!apps/gateway/
+!apps/gateway/package*.json
+!apps/gateway/index.js
+!apps/gateway/routes.js
+!infra/
+!infra/postgres/
+!infra/postgres/001-core.sql

@@ -9,3 +9,7 @@ docker compose -f infra/docker-compose.yml up --build -d
 ```
 
 Open the web app at http://localhost:3000. The gateway listens on port 4000. PostgreSQL and the RAG engine are accessible through the Compose network. Service-specific `.env` files can override the checked-in templates.
+
+Set a random secret of at least 32 bytes as `JWT_SECRET` in `apps/gateway/.env`.
+Put your provider keys in `services/rag-engine/.env`. The first upload may take
+longer while the RAG engine downloads the local embedding model.

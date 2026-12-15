@@ -1,7 +1,87 @@
-from fastapi import FastAPI
+from contextlib import asynccontextmanager
+from typing import Annotated
+from uuid import UUID
 
-app = FastAPI()
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
+from pydantic import BaseModel, StringConstraints
+from python_multipart.exceptions import MultipartParseError
+from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import UploadFile
+from starlette.formparsers import MultiPartException, MultiPartParser
+
+from ingestion import MAX_FILE_BYTES, index_document, recover_interrupted, save_document
+from providers import ProviderUnavailable, grounded_answer
+from retrieval import database, relevant, retrieve
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    await run_in_threadpool(recover_interrupted)
+    try:
+        yield
+    finally:
+        database().close()
+        database.cache_clear()
+
+
+app = FastAPI(lifespan=lifespan)
+
+
+class Query(BaseModel):
+    workspace_id: UUID
+    query: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
+
 
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+
+@app.post("/internal/ingest", status_code=202)
+async def ingest(request: Request, workspace_id: UUID, uploaded_by: UUID, tasks: BackgroundTasks):
+    if not request.headers.get("content-type", "").lower().startswith("multipart/form-data;"):
+        raise HTTPException(415, "Send a multipart document upload.")
+    oversized = False
+
+    async def bounded_stream():
+        nonlocal oversized
+        size = 0
+        async for block in request.stream():
+            size += len(block)
+            if size > MAX_FILE_BYTES + 64 * 1024:
+                oversized = True
+                raise MultiPartException("File exceeds the 20 MB limit.")
+            yield block
+
+    try:
+        form = await MultiPartParser(request.headers, bounded_stream(), max_files=1, max_fields=0).parse()
+    except (MultiPartException, MultipartParseError):
+        if oversized:
+            raise HTTPException(413, "File exceeds the 20 MB limit.") from None
+        raise HTTPException(400, "Send a valid multipart request with one file.") from None
+    try:
+        file = form.get("file")
+        if not isinstance(file, UploadFile):
+            raise HTTPException(400, "Select a file to upload.")
+        document, status, error = await run_in_threadpool(save_document, file, workspace_id, uploaded_by)
+        if error:
+            raise HTTPException(status, error)
+        document_id, filename, pages = document
+        tasks.add_task(index_document, document_id, pages)
+        return {"id": document_id, "filename": filename, "status": "pending"}
+    finally:
+        await form.close()
+
+
+@app.post("/internal/query")
+def query(request: Query):
+    return {"chunks": retrieve(request.workspace_id, request.query)}
+
+
+@app.post("/internal/chat")
+async def chat(request: Query):
+    chunks = await run_in_threadpool(retrieve, request.workspace_id, request.query)
+    try:
+        return await grounded_answer(request.query, relevant(chunks))
+    except ProviderUnavailable:
+        raise HTTPException(503, "Answer generation is temporarily unavailable.") from None
