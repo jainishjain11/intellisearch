@@ -1,64 +1,24 @@
-# Production deployment
+# Zero-budget hosting
 
-Use Vercel for Next.js, Render for the gateway, private Docker services, and
-managed PostgreSQL, and a private Cloudflare R2 Standard bucket for uploads.
-Only the web app and gateway have public endpoints. Use one RAG replica for the
-in-process indexing queue.
+Local Docker Compose is the verified reference. It runs the web app, gateway, RAG engine, two private MCP servers, PostgreSQL with pgvector, and persistent volumes on an existing machine. The repository includes no paid provisioning blueprint. Only the browser and gateway need external ingress for a hosted demo.
 
-## Hosting and cost
+## Free options
 
-As of December 15, 2026, budget about **USD 53.50/month** for this Render
-Blueprint before taxes, network overages, or domain fees. That includes three
-USD 7 services, one USD 25 RAG service, USD 6 PostgreSQL compute and 5 GB of
-database storage at USD 0.30/GB. Render free compute is limited to 512 MB,
-which is below the RAG container's planned 2 GB allocation.
-[Render pricing](https://render.com/pricing)
+Provider limits checked December 16, 2026. Recheck terms and quotas before using an option.
 
-Railway Free includes a small usage allowance and Hobby starts at USD 5/month.
-The four always-on services, embeddings, and database add metered CPU, RAM and
-storage. Compare an observed bill before migrating.
-[Railway pricing](https://docs.railway.com/pricing)
+| Component | Option and constraints |
+|---|---|
+| Frontend and HTTPS | Vercel Hobby offers an HTTPS `vercel.app` address for personal, non-commercial projects. Usage is capped. Host the Next.js project from `apps/web` and budget for the API separately. [Vercel Hobby](https://vercel.com/docs/plans/hobby) |
+| Backend | Render Free web services sleep after 15 idle minutes, have ephemeral disk, and share 750 free instance-hours per workspace per month. The free web tier cannot receive private network traffic. Its small memory limit and networking are a poor fit for the separate private MCP services and CPU embedding model in this repository. [Render Free](https://render.com/docs/free) · [Render pricing](https://render.com/pricing) |
+| PostgreSQL | Neon Free supports pgvector and currently lists 1 GB storage, 100 compute-unit hours, and 5 GB public transfer per project. Compute scales to zero when idle. Render Free PostgreSQL has 1 GB and expires after 30 days. [Neon plans](https://neon.com/docs/introduction/plans) · [Neon pgvector](https://neon.com/docs/extensions/pgvector) · [Render Free](https://render.com/docs/free) |
+| Object storage | Local volumes are the simplest option. Cloudflare R2 Standard includes 10 GB-months, one million Class A and ten million Class B operations monthly. R2 is usage-billed beyond the allowance, so it is unsuitable for a strict zero-cost guarantee without an enforceable cap. [R2 pricing](https://developers.cloudflare.com/r2/pricing/) |
+| CI | Standard GitHub Actions runners are free for public repositories. Private repositories have included quotas and billing rules. This workflow builds and tests without cloud credentials or deployment. [GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions) |
+| Temporary HTTPS sharing | Cloudflare Quick Tunnels issue a temporary `trycloudflare.com` address without a paid domain. They do not support SSE, so they cannot serve the complete chat workflow. [Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/) |
 
-Vercel Hobby is USD 0 for eligible personal, non-commercial projects. Pro
-starts at USD 20/month. R2 Standard can stay within its monthly free allowance
-for light usage. Enable billing only after approving the cost.
-[Vercel pricing](https://vercel.com/pricing) · [R2 pricing](https://developers.cloudflare.com/r2/pricing/)
+## Deployment boundaries
 
-## Setup after authorization
+The existing refresh cookie is `HttpOnly` and `SameSite=Strict`. Use one HTTPS origin or same-site HTTPS sibling origins for the web and API. Two unrelated provider subdomains can break browser session refresh. A same-origin proxy must preserve SSE, cookie headers, and multipart uploads up to the application's 20 MB limit.
 
-1. Push the verified commit to the authorized GitHub repository. Confirm the
-   Build and verify workflow is green. The workflow builds only.
-2. Set up HTTPS sibling domains such as `app.example.com` and
-   `api.example.com`. Both must use the same registrable domain for the secure
-   SameSite refresh cookie. Configure DNS using the values Vercel and Render
-   show for the respective domains.
-3. Create a private R2 Standard bucket and a bucket-scoped S3 credential with
-   object read/write permissions, including list/head and delete for rollback.
-4. Import `render.yaml` as a Render Blueprint. Supply the app origin
-   `https://app.example.com` as `WEB_ORIGIN` on the gateway. Supply
-   `S3_ENDPOINT_URL`, `S3_BUCKET`, `AWS_ACCESS_KEY_ID`,
-   `AWS_SECRET_ACCESS_KEY` and the provider credentials only to the private
-   RAG service. The Blueprint generates the signing secret and wires private
-   database and service addresses. For a non-R2 S3 endpoint, set `AWS_REGION`
-   to the bucket's region. Add the API custom domain on the gateway.
-5. Confirm the gateway becomes healthy. It applies the additive SQL schema and
-   verifies the vector dimension at startup. If the RAG service started before
-   the first migration finished, manually redeploy it after the gateway is
-   healthy. It validates the bucket and database before serving requests.
-6. Import the same repo into Vercel with root directory `apps/web`. Set only
-   `NEXT_PUBLIC_API_URL=https://api.example.com` for the public API connection.
-   Add the app custom domain and build the production deployment. Keep any
-   preview environments pointed at a separate staging API with a matching
-   allowed origin.
-7. Run the production smoke checks in [test.md](test.md#phase-11--deployment-smoke-test).
-   Confirm the uploaded PDF object exists in the private bucket and that
-   PostgreSQL lists the `vector` extension. After a RAG restart, confirm the
-   fixture's answer and citations remain available.
+For a private self-hosted setup, keep PostgreSQL, RAG, and MCP ports on the internal Docker network. Use one RAG replica and persistent storage. Set `WEB_ORIGIN`, `COOKIE_SECURE=true`, `JWT_SECRET` and private service/database URLs on the gateway. Set `APP_ENV=production` and configure the RAG engine with a private S3-compatible endpoint, bucket, region and credential from your chosen host. The production frontend build requires an HTTPS `NEXT_PUBLIC_API_URL`. This is the only public application setting.
 
-New production uploads store the original object under a workspace-prefixed
-key and persist its S3 reference in PostgreSQL. Temporary disk is used for
-parsing only. Local Compose defaults to the existing upload volume. Existing
-local data is not moved by deployment. To migrate it, back up the database and
-upload volume, copy each original to its corresponding private object key,
-verify object hashes, and update the storage references in a reviewed
-transaction before retiring the local volume.
+The full hosted system is currently unverified. If a compatible target becomes available, use the [production checks](test.md#phase-11--deployment-smoke-test) to verify HTTPS, secure session refresh, upload persistence, citations, and SSE.

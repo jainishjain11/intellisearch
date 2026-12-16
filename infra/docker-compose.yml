@@ -20,7 +20,9 @@ services:
       context: ..
       dockerfile: apps/gateway/Dockerfile
     ports:
-      - "4000:4000"
+      - "${INTELLISEARCH_BIND_ADDRESS:-127.0.0.1}:4000:4000"
+    environment:
+      DATABASE_URL: ${INTELLISEARCH_DATABASE_URL:-postgresql://postgres:postgres@postgres:5432/intellisearch}
     env_file:
       - ../apps/gateway/.env.example
       - path: ../apps/gateway/.env
@@ -42,6 +44,8 @@ services:
       - ../services/rag-engine/.env.example
       - path: ../services/rag-engine/.env
         required: false
+    environment:
+      DATABASE_URL: ${INTELLISEARCH_DATABASE_URL:-postgresql://postgres:postgres@postgres:5432/intellisearch}
     depends_on:
       gateway:
         condition: service_healthy
@@ -66,7 +70,7 @@ services:
       context: ../apps/web
       dockerfile: Dockerfile
     ports:
-      - "3000:3000"
+      - "${INTELLISEARCH_BIND_ADDRESS:-127.0.0.1}:3000:3000"
     env_file:
       - ../apps/web/.env.example
       - path: ../apps/web/.env

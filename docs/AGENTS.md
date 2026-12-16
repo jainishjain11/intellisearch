@@ -10,7 +10,7 @@ cited answers via a RAG pipeline plus an LLM agent that calls tools through MCP.
 - `docs/test.md` — acceptance criteria (PowerShell + manual). Build so these pass.
 
 ## Stack (do not add frameworks without asking)
-- Web: Next.js (App Router), TypeScript, Tailwind, shadcn/ui
+- Web: Next.js (App Router), TypeScript, Tailwind CSS
 - Gateway: Node.js + Fastify, JWT auth
 - RAG engine: Python 3.11 + FastAPI
 - Tools: custom MCP servers in `mcp-servers/`
@@ -27,7 +27,7 @@ cited answers via a RAG pipeline plus an LLM agent that calls tools through MCP.
 
 ## Hard rules
 - Never commit secrets. Use `.env.example`; tell me which keys I must add to `.env`.
-- Never trigger a production deploy, change DNS, or create paid resources without my explicit approval.
+- The project has a zero budget. Do not enable billing or paid API usage. Public deployment and DNS changes require explicit approval.
 - Internal services (rag-engine, MCP servers, postgres) must not be publicly exposed. Only the gateway and web are.
 - Windows host: give shell commands in PowerShell.
 

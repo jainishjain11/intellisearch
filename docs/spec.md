@@ -1,18 +1,10 @@
 # IntelliSearch RAG Platform — Specification
 
-Version: 1.1
-Status: Draft (living document — update as scope changes)
-Changelog: v1.1 — switched LLM/embeddings to free providers with a fallback
-chain; added liquid glass design system, scroll-driven animation, and hero
-background sections.
-
 ## 1. Overview
 
-IntelliSearch is an AI-native SaaS platform that lets a team upload or connect
-their internal documents, then ask natural-language questions and get accurate,
-cited answers. It uses a Retrieval-Augmented Generation (RAG) pipeline, an LLM
-agent capable of tool use, and the Model Context Protocol (MCP) as the
-standard interface between the agent and its tools.
+IntelliSearch indexes user-uploaded documents by workspace and streams answers
+with source citations. Its retrieval-augmented generation pipeline uses the
+Model Context Protocol (MCP) for document search and arithmetic.
 
 ## 2. Goals / Non-goals
 
@@ -20,11 +12,9 @@ standard interface between the agent and its tools.
 - Upload documents (PDF, DOCX, TXT, MD) into a "workspace" (knowledge base)
 - Chunk, embed, and index documents for semantic search
 - Chat interface with streaming responses and source citations
-- LLM agent that can call tools (knowledge-base search, web search, calculator)
-  via MCP instead of hardcoded function calls
+- MCP tools for knowledge-base search and calculation
 - Auth (register/login), single organization, multiple workspaces
-- Admin view of indexed documents and basic usage stats
-- Dockerized, deployable to a cloud host
+- Local Docker Compose setup
 
 ### Out of scope (MVP) — stretch goals only
 - Multi-tenant billing / payments
@@ -33,6 +23,7 @@ standard interface between the agent and its tools.
 - Retrieval evaluation dashboard (recall@k, etc.)
 - Team roles beyond admin/member
 - Mobile app
+- Web search, hosted rollout, and admin dashboard
 
 ## 3. User stories
 
@@ -40,12 +31,8 @@ standard interface between the agent and its tools.
 2. As a user, I can upload a document and see its indexing status (pending → indexed).
 3. As a user, I can ask a question in chat and get a streamed answer with
    citations pointing to the source document/chunk.
-4. As a user, if my question needs a calculation or a web lookup, the agent
-   automatically calls the right tool and includes the result in its answer.
-5. As an admin, I can see all documents in my org, their status, and basic
-   usage counts (queries per day, documents indexed).
-6. As a user, if the knowledge base has no relevant answer, the system says
-   so instead of hallucinating.
+4. As a user, I can ask a math question and receive the calculator result.
+5. As a user, I receive an explicit no-answer response when retrieval finds no relevant source.
 
 ## 4. Architecture
 
@@ -65,20 +52,19 @@ are internal-only services reachable within the Docker network.
 
 | Layer | Technology |
 |---|---|
-| Frontend | Next.js 16 (App Router), TypeScript, Tailwind CSS, shadcn/ui |
+| Frontend | Next.js 16 (App Router), TypeScript, Tailwind CSS |
 | Landing page animation | Framer Motion (scroll-linked reveals), GSAP + ScrollTrigger (pinned/parallax sequences), Lenis (smooth/inertial scroll) |
-| Hero background | Three.js / React Three Fiber — animated WebGL scene (see §12) instead of a literal video file |
-| UI visual style | Liquid glass design system — CSS `backdrop-filter` + SVG `feDisplacementMap`/`feSpecularLighting` (see §11) |
+| Hero background | Three.js WebGL scene with a static CSS fallback |
+| UI visual style | CSS `backdrop-filter` and SVG displacement |
 | API gateway | Node.js, Fastify, JWT auth |
-| RAG/agent engine | Python 3.11, FastAPI, LangChain or hand-rolled orchestration |
+| RAG/agent engine | Python 3.11, FastAPI, and application-level orchestration |
 | Tool layer | Model Context Protocol (MCP) — custom servers |
 | Database | PostgreSQL 16 + pgvector extension |
-| Embeddings | Self-hosted, open-source: `sentence-transformers` (`all-MiniLM-L6-v2`) — free, unlimited, no API dependency |
+| Embeddings | Local Sentence Transformers, `all-MiniLM-L6-v2` |
 | LLM (primary) | Groq free tier — `openai/gpt-oss-120b` |
-| LLM (fallback 1) | Google Gemini API free tier — Gemini 2.5/3.x Flash, 1M-token context, multimodal |
+| LLM (fallback 1) | Google Gemini API free tier, Gemini 2.5 Flash |
 | LLM (fallback 2) | OpenRouter’s free-only `openrouter/free` route |
-| LLM (local dev, optional) | Ollama running Llama 3.1 or DeepSeek locally — unlimited, offline, zero rate limits while developing |
-| Auth | Custom JWT (access + refresh token) or Clerk |
+| Auth | JWT access and refresh tokens backed by database sessions |
 | File storage | Local disk (MVP) → S3-compatible bucket (deployment) |
 | Containerization | Docker + Docker Compose |
 | CI/CD | GitHub Actions |
@@ -113,7 +99,6 @@ intellisearch/
 │   └── rag-engine/              # Python FastAPI RAG + agent orchestrator
 ├── mcp-servers/
 │   ├── knowledge-base-server/
-│   ├── web-search-server/
 │   └── calculator-server/
 ├── infra/
 │   ├── docker-compose.yml
@@ -134,12 +119,9 @@ workspaces(id, org_id, owner_id, name, created_at)
 sessions(id, user_id, expires_at)
 documents(id, workspace_id, filename, storage_path, status, uploaded_by, created_at)
 chunks(id, document_id, content, embedding vector(384), chunk_index, metadata jsonb)
-conversations(id, workspace_id, user_id, title, created_at)
-messages(id, conversation_id, role, content, citations jsonb, created_at)
 ```
 
 `documents.status` ∈ `pending | indexing | indexed | failed`
-`messages.role` ∈ `user | assistant | tool`
 
 `all-MiniLM-L6-v2` produces 384-dimensional vectors. Use that dimension in
 schema and migrations, query vectors, and embedding validation.
@@ -164,10 +146,6 @@ GET    /api/workspaces/:id/documents
 DELETE /api/documents/:id
 
 POST   /api/workspaces/:id/chat           (streamed response, SSE)
-GET    /api/conversations/:id
-
-GET    /api/admin/stats
-GET    /api/admin/documents
 
 GET    /health
 ```
@@ -179,12 +157,13 @@ POST /internal/ingest        # chunk + embed + store a document
 POST /internal/query         # retrieve top-k chunks for a query
 POST /internal/chat          # JSON answer for API clients
 POST /internal/agent/run     # run the agent loop (retrieval + tool calls + generation)
+DELETE /internal/documents/:id
 GET  /health
 ```
 
 ### Ingestion pipeline
 1. Extract text (PDF/DOCX/TXT/MD parsers)
-2. Chunk: recursive character splitter, ~500 tokens per chunk, 50-token overlap
+2. Split into token windows of up to 500 tokens with 50-token overlap
 3. Embed each chunk
 4. Store chunk + embedding + metadata (document id, page number) in `chunks`
 5. Update `documents.status`
@@ -192,7 +171,7 @@ GET  /health
 ### Retrieval + generation
 1. Embed the user's query
 2. Cosine-similarity search in pgvector, top-k = 5
-3. Build a prompt with retrieved chunks + conversation history
+3. Build a prompt with the retrieved chunks
 4. Agent decides: answer directly, or call an MCP tool first
 5. Stream the response back to the gateway, include citations (document + chunk ids)
 6. If similarity scores are all below a threshold, respond that no relevant
@@ -203,7 +182,6 @@ GET  /health
 | Server | Tool(s) exposed | Purpose |
 |---|---|---|
 | `knowledge-base-server` | `search_documents(query, workspace_id)` | Wraps the retrieval step so the agent calls it like any other tool |
-| `web-search-server` | `web_search(query)` | For questions outside the knowledge base |
 | `calculator-server` | `calculate(expression)` | For numeric/math questions |
 
 Sprint 2 runs the knowledge base and calculator as separate internal services
@@ -218,78 +196,25 @@ with an `error` event carrying a user-facing message. Document answers stream
 provider text after the engine validates the selected source IDs. JSON clients
 can continue using the same endpoint without the SSE header.
 
-## 11. Liquid glass design system
+## 11. Glass surfaces
 
-The UI uses Apple's "Liquid Glass" visual language — translucent, refractive
-panels with specular highlights, rather than flat glassmorphism.
+`GlassPanel` styles the navigation, landing cards, chat composer, and workspace
+dialog. CSS backdrop blur adds depth and an SVG displacement filter draws the
+edge. Browsers without backdrop blur and users who request reduced
+transparency get a solid surface.
 
-**Approach (in priority order):**
-1. **Core technique — CSS + SVG (no dependency):** `backdrop-filter: blur()`
-   for the frosted base, layered with an SVG filter (`feDisplacementMap` +
-   `feSpecularLighting`) referenced via `filter: url(#glass)` to add the
-   refractive distortion and light-edge highlight Apple's version has. This
-   is dependency-free, performant, and — importantly for a resume project —
-   demonstrates real CSS/SVG skill rather than "I imported a library."
-2. **Optional polish — WebGL library on the hero/nav only:** a community
-   library such as `ybouane/liquidglass` or `liquid-glass-js` can be applied
-   to just the top navigation bar or a single hero panel for a more
-   physically accurate refraction effect, without paying the WebGL
-   performance cost across the whole UI. These are third-party open-source
-   projects, not official Apple/Google releases — check maintenance status
-   before depending on one.
+## 12. Landing animation
 
-**Where to apply it:** navigation bar, modal dialogs, the chat input bar,
-and card surfaces on the landing page. Avoid applying heavy blur/SVG filters
-to elements that repaint often (e.g. every chat message bubble) — that's
-where frame drops show up.
-
-**Accessibility:** respect `prefers-reduced-transparency` and provide a
-solid-background fallback for browsers without `backdrop-filter` support
-(older Firefox versions) — the UI must remain fully readable without it.
-
-## 12. Landing page: scroll animation & hero background
-
-Goal: an Apple `iphone-17`-style landing page — text and imagery animate in
-as the user scrolls, plus a moving abstract background behind the hero.
-
-### Scroll-driven reveals
-- **Framer Motion** (`useScroll` + `useTransform`) for simple fade/slide-in
-  reveals as sections enter the viewport
-- **GSAP + ScrollTrigger** for anything more choreographed — pinned
-  sections, text that scrubs in sync with scroll position, image sequences
-  that "play" as you scroll (the actual technique Apple's product pages use)
-- **Lenis** for smooth, inertial scrolling so the whole page feels less
-  like default browser scroll and more like the reference sites
-
-### Hero background ("the video" effect)
-Sites like the referenced Dribbble shot are almost never playing a literal
-video file — they're rendering an animated WebGL/Three.js scene (particles,
-gradient blobs, a slowly rotating abstract 3D form). Recommended approach:
-
-1. **Primary (recommended):** build a small Three.js / React Three Fiber
-   scene — e.g. glowing nodes connecting and pulsing, visually evoking
-   "documents becoming searchable knowledge." Zero recurring cost, loops
-   seamlessly, tiny asset size, and it's a stronger engineering story than
-   an embedded mp4.
-2. **Alternative — literal AI-generated clip:** generate one still frame
-   with Nano Banana (Google's free-tier image model — note it does **not**
-   generate video), then animate that frame into a short clip with Veo 3.1
-   or Gemini Omni Flash, or a free-trial tool (Pika, Runway, Kling). This is
-   a **one-time asset-creation cost** — you generate it once during
-   development and host the resulting file as a static asset forever after,
-   unlike the chat LLM calls which recur per user query. Budget a few
-   dollars (or free trial credits) if you go this route.
-
-Either way: the clip/scene must autoplay muted, loop seamlessly, and respect
-`prefers-reduced-motion` (pause or fall back to a static image for users who
-'ve opted out of motion).
-
+Lenis controls smooth scrolling, Framer Motion reveals sections on entry, and
+GSAP ScrollTrigger animates the citation example on desktop. Three.js renders
+the hero network and pauses when it leaves the viewport or the tab is hidden.
+Reduced-motion preferences and missing WebGL support use the static CSS hero.
 ## 13. Non-functional requirements
 
-- Chat responses stream token-by-token (perceived latency < 1s to first token)
-- Passwords hashed (bcrypt/argon2), JWT access token (short-lived) + refresh token
+- Chat responses stream answer tokens and emit citation and completion events
+- Passwords are hashed with bcrypt and sessions use access and refresh JWTs
 - Max upload size: 20 MB per file; supported types: pdf, docx, txt, md
-- Basic rate limiting on `/api/*` (e.g. 60 req/min per user)
+- IP-based rate limits on API routes, including 60 requests per minute on chat
 - All internal services unreachable from outside the Docker network
 - Structured logging (JSON) on gateway and RAG engine
 - `.env.example` provided; no secrets committed to git
@@ -306,14 +231,11 @@ RAG_ENGINE_URL=http://rag-engine:8000
 # rag-engine
 PORT=8000
 DATABASE_URL=postgresql://user:pass@postgres:5432/intellisearch
-LLM_PROVIDER_ORDER=groq,gemini,openrouter
 GROQ_API_KEY=
 GEMINI_API_KEY=
 OPENROUTER_API_KEY=
-EMBEDDING_MODE=local
 EMBEDDING_MODEL=all-MiniLM-L6-v2
 MCP_KB_SERVER_URL=
-MCP_WEBSEARCH_SERVER_URL=
 MCP_CALCULATOR_SERVER_URL=
 
 # web
@@ -324,10 +246,8 @@ NEXT_PUBLIC_API_URL=http://localhost:4000
 
 - A user can upload a PDF and, within a few minutes, ask a question about its
   contents and get a correct, cited answer
-- A math or "what's the current X" question correctly triggers the
-  calculator/web-search tool instead of the knowledge base
+- A math question correctly triggers the calculator
 - The whole stack runs via a single `docker compose up`
-- The project is deployed and reachable at a public URL
 - The landing page renders the liquid glass UI, scroll-triggered reveals,
   and the animated hero background at a stable frame rate on a mid-range
   laptop, and degrades gracefully (reduced motion / no WebGL) rather than

@@ -7,13 +7,19 @@ Run these checks phase by phase, right after finishing the matching phase in
 Adjust hostnames/ports if you change them. Replace `<TOKEN>` with a real JWT
 once you have one from the login step.
 
-Run Sprint 1 and Sprint 2 acceptance checks from the repository root with
+Run the local acceptance checks from the repository root with
 `powershell -NoProfile -File scripts/smoke.ps1`. The live checks send only
 synthetic smoke data and prompts to the configured providers. The
 `-SkipLiveProviders` option disables credentials in the test container,
 restores the normal container afterward, and exits with code 2 when the
 local checks pass and provider-dependent checks were skipped. Smoke runs
 create disposable accounts and documents in the local database.
+
+For the local S3 emulator check, run this from the repository root:
+
+```powershell
+Get-Content scripts/storage-smoke.py -Raw | docker compose -f infra/docker-compose.yml run --rm --no-deps -T -e GROQ_API_KEY= -e GEMINI_API_KEY= -e OPENROUTER_API_KEY= rag-engine sh -c 'pip install --quiet --target /tmp/storage-test "moto[server]" && PYTHONPATH=/tmp/storage-test python -'
+```
 
 ---
 

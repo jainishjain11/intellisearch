@@ -43,13 +43,10 @@ Goal: the agent picks between knowledge base and tools via MCP. This is the resu
 - [x] Full Sprint 1–2 smoke script passes with live provider checks
 - `web-search-server` — deferred from Sprint 2
 
-## Sprint 3 — Get it live early 🔴  (test.md Phase 11, pulled forward)
-Goal: a public URL running the Sprint 1–2 app. Later sprints just redeploy.
-- [ ] Production env vars/secrets set on hosts (never committed)
-- [ ] Frontend on Vercel, backend services on Railway/Render/Fly.io, managed Postgres with pgvector
+## Sprint 3 — Hosting preparation (test.md Phase 11)
+- [x] Document free hosting options and keep private services on the Compose network
 - [x] S3 storage implementation verified locally with object round-trip, database persistence, indexing, and scoped retrieval
-- [ ] Provision the private production object-storage bucket and verify uploaded objects on the hosted service
-- [ ] CORS and API URL verified; run smoke test against production
+- Hosted provisioning and smoke tests are deferred under the zero-budget scope.
 - [x] GitHub Actions build-on-push workflow configured and build commands exercised locally
 - [ ] Verify the workflow on a GitHub push
 
@@ -67,7 +64,7 @@ Can start in parallel with Sprints 1–3 as a separate task/worktree touching on
 - [x] Workspace-scoped retrieval verified across populated workspaces, and owner-only document deletion removes originals and cascades to chunks (Phase 8)
 - [x] Rate limiting, bad-file, empty-query and expired-token handling verified with pytest, Jest, and local smoke tests (Phase 10)
 - [x] README with architecture diagram, screenshots, and local demo recording (Phase 12)
-- [ ] Redeploy and re-run production smoke test
+- Hosted deployment and smoke tests are deferred.
 - Admin dashboard (Phase 9) — deferred
 
 Production redeploy and smoke verification require an authorized hosted target.
