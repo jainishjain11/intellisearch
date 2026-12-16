@@ -4,7 +4,10 @@ import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { GlassFilter, GlassPanel } from "../components/glass-panel";
 
-const api = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
+const api = process.env.NEXT_PUBLIC_API_URL ?? (
+  process.env.NODE_ENV === "development" ? "http://localhost:4000" : ""
+);
+const uploadOrigin = process.env.NEXT_PUBLIC_UPLOAD_ORIGIN;
 type Workspace = { id: string; name: string };
 type IndexedDocument = { id: string; filename: string; status: string };
 type Citation = { document_id: string; chunk_id: string; filename: string; metadata: { page?: number } };
@@ -14,7 +17,10 @@ async function request<T>(path: string, init: RequestInit = {}, token?: string):
   const headers = new Headers(init.headers);
   if (typeof init.body === "string") headers.set("Content-Type", "application/json");
   if (token) headers.set("Authorization", `Bearer ${token}`);
-  const response = await fetch(api + path, { ...init, credentials: "include", headers });
+  const directUpload = init.body instanceof FormData && uploadOrigin;
+  const response = await fetch((directUpload || api) + path, {
+    ...init, credentials: directUpload ? "omit" : "include", headers,
+  });
   if (response.status === 204) return undefined as T;
   const body = await response.json();
   if (!response.ok) throw new Error(body.message || "The request failed.");

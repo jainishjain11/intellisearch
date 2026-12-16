@@ -25,12 +25,27 @@ const start = async () => {
       new URL(webOrigin).origin !== webOrigin || !webOrigin.startsWith('https://') ||
       process.env.COOKIE_SECURE !== 'true' || !process.env.DATABASE_URL || !process.env.RAG_ENGINE_URL
     )) throw new Error('Production requires an HTTPS web origin, secure cookies, database and RAG endpoint')
-    const db = new Pool({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 5000 })
+    const db = new Pool({
+      connectionString: process.env.DATABASE_URL,
+      connectionTimeoutMillis: 5000,
+      onConnect: process.env.DATABASE_SCHEMA === 'intellisearch' ? async client => {
+        await client.query('CREATE SCHEMA IF NOT EXISTS intellisearch')
+        await client.query('SET search_path TO intellisearch, extensions, public')
+        const { rows: [schema] } = await client.query('SELECT current_schema() AS name')
+        if (schema.name !== 'intellisearch') throw new Error('Create the private intellisearch schema before startup')
+      } : undefined,
+    })
     db.on('error', () => fastify.log.error('Database connection lost'))
     fastify.addHook('onClose', () => db.end())
     fastify.get('/health', async (_request, reply) => {
       try {
         await db.query('SELECT 1')
+        if (process.env.REQUIRE_RAG_READY === 'true') {
+          const upstream = await fetch(new URL('/health', process.env.RAG_ENGINE_URL), {
+            signal: AbortSignal.timeout(2000)
+          })
+          if (!upstream.ok) return reply.code(503).send({ status: 'unavailable' })
+        }
         return { status: 'ok' }
       } catch {
         return reply.code(503).send({ status: 'unavailable' })

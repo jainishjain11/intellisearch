@@ -21,6 +21,7 @@ def object_store():
     return boto3.client("s3", endpoint_url=endpoint,
                         region_name=os.getenv("AWS_REGION", "auto"),
                         config=Config(signature_version="s3v4", connect_timeout=5, read_timeout=15,
+                                      request_checksum_calculation="when_required",
                                       s3={"addressing_style": "path"})), os.environ["S3_BUCKET"]
 
 

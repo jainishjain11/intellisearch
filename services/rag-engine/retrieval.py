@@ -15,12 +15,23 @@ model_lock = Lock()
 
 @lru_cache(maxsize=1)
 def database():
+    def configure(connection):
+        connection.execute("SET search_path TO intellisearch, extensions, public")
+        if connection.execute("SELECT current_schema() AS name").fetchone()["name"] != "intellisearch":
+            raise RuntimeError("Create the private intellisearch schema before startup")
+        connection.commit()
+
+    private_schema = os.getenv("DATABASE_SCHEMA") == "intellisearch"
     return ConnectionPool(os.environ["DATABASE_URL"], min_size=0, max_size=8,
-                          kwargs={"row_factory": dict_row})
+                          kwargs={"row_factory": dict_row}, configure=configure if private_schema else None)
 
 
 @lru_cache(maxsize=1)
 def model():
+    model_path = os.getenv("MINILM_ONNX_DIR")
+    if model_path:
+        from minilm_onnx import MiniLM
+        return MiniLM(model_path)
     from sentence_transformers import SentenceTransformer
 
     return SentenceTransformer(os.getenv("EMBEDDING_MODEL", "all-MiniLM-L6-v2"),
